@@ -1,0 +1,23 @@
+Konu: Listen Book'u test edebilir misin? (Google Play kapalı test, 14 gün)
+
+Merhaba,
+
+Ben Cengiz. Bir program daha yaptım; önceki gibi Google Play'e çıkarmak için test desteğine ihtiyacım var.
+
+Programın adı Listen Book. PDF kitaplarını açıyorsun, istersen sana sesli okuyor. Kitaplığında raf var, kaldığın yerden devam ediyor, ekran kapalıyken bile dinleyebiliyorsun. Sistem farklı; senin telefonunda sorun çıkarmaz.
+
+Link burada:
+https://play.google.com/apps/testing/com.umay.listenbook
+
+(Linkin çalışması için yukarıdaki adresten "Test kullanıcısı ol"a basman yeterli. Sonra uygulama Play Store'dan indirilebilir hale gelir.)
+
+Rica edebileceğim şeyler:
+1. Linkten uygulamayı indir.
+2. 14 gün boyunca silme; arada birkaç kere açıp karıştırman yeterli. Play bunu istiyor.
+3. İmkânın varsa bir PDF ekle, biraz dinle, ayarlardan temayı değiştir. Takıldığın bir yer olursa bana yaz.
+
+İşine de yarayabilir: bir kitap ya da ders notu PDF'i yükle, işin bitince silersin. Şimdilik sadece test için; ileride birkaç güncelleme daha gelecek.
+
+Çok teşekkür ederim, desteğin büyük kıymet.
+
+Cengiz

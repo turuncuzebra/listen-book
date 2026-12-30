@@ -110,7 +110,9 @@ JAVA_HOME=... ./gradlew assembleDebug
 ```
 
 İmza: `app/keystore.properties` ve `app/GUNCELLEME_ANAHTARLARI/umay-release.jks`
-(depoya eklenmez). Çıktılar `cikti/` klasöründe: `Kitap-Dinle-1.5.apk`,
+(depoya eklenmez). Gemini API anahtarı da depoya yazılmaz: `local.properties` içine
+`gemini.apiKey=...` (veya `LISTENBOOK_GEMINI_KEY` ortam değişkeni) eklenir; uygulamada
+Ayarlar → Yapay zekâ alanına kullanıcı kendi anahtarını da girebilir. Çıktılar `cikti/` klasöründe: `Kitap-Dinle-1.5.apk`,
 `Kitap-Dinle-1.5.aab`.
 
 ## Proje yapısı

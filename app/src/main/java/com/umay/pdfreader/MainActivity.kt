@@ -235,7 +235,29 @@ class MainActivity : AppCompatActivity() {
         binding.privacyNote.setTextColor(t.dim)
         binding.emptyShelf.setTextColor(t.dim)
 
-        // Raflı görünüm: üstte neon çizgi, altında metalik/lacivert raf gövdesi.
+        // Raflı görünüm: kitapların üstünde neon çizgi, içeride derinlikli raf arka fonu,
+        // altta neon raf tahtası.
+        val shelfTones = if (t.dark) {
+            intArrayOf(Color.parseColor("#1C3D70"), Color.parseColor("#122A52"), Color.parseColor("#0B1B38"))
+        } else {
+            intArrayOf(Color.parseColor("#BFD3EE"), Color.parseColor("#DCE8F8"), Color.parseColor("#E9F1FB"))
+        }
+        binding.shelfFrame.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM, shelfTones
+        ).apply {
+            cornerRadius = 16f * density
+            setStroke((1.2f * density).toInt(), t.line)
+        }
+        binding.shelfFrame.clipToOutline = true
+
+        val glow = Ui.rounded(
+            Color.argb(80, Color.red(t.accent), Color.green(t.accent), Color.blue(t.accent)), 1000f
+        )
+        val core = Ui.rounded(t.accent, 1000f)
+        val topLine = LayerDrawable(arrayOf(glow, core))
+        topLine.setLayerInset(1, 0, Ui.dp(this, 3f), 0, Ui.dp(this, 3f))
+        binding.shelfTopLine.background = topLine
+
         val plankTop = if (t.dark) Color.parseColor("#2B4573") else Color.parseColor("#B9C9E2")
         val plankBody = if (t.dark) Color.parseColor("#0D1B36") else Color.parseColor("#DCE6F5")
         val edge = Ui.rounded(t.accent, 2f * density)
@@ -334,7 +356,7 @@ class MainActivity : AppCompatActivity() {
         }
         ensureNotificationPermission()
         val startPage = last.currentPage.coerceIn(0, (last.pageCount - 1).coerceAtLeast(0))
-        ReadService.command(this, ReadService.ACTION_OPEN_AND_PLAY, last.id, startPage, 0)
+        ReadService.command(this, ReadService.ACTION_OPEN_AND_PLAY, last.id, startPage)
     }
 
     private fun ensureNotificationPermission() {
@@ -444,7 +466,7 @@ class MainActivity : AppCompatActivity() {
             .setNeutralButton(R.string.hero_play) { _, _ ->
                 ensureNotificationPermission()
                 val startPage = book.currentPage.coerceIn(0, (book.pageCount - 1).coerceAtLeast(0))
-                ReadService.command(this, ReadService.ACTION_OPEN_AND_PLAY, book.id, startPage, 0)
+                ReadService.command(this, ReadService.ACTION_OPEN_AND_PLAY, book.id, startPage)
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -470,7 +492,7 @@ class MainActivity : AppCompatActivity() {
                     1 -> {
                         ensureNotificationPermission()
                         val startPage = fresh.currentPage.coerceIn(0, (fresh.pageCount - 1).coerceAtLeast(0))
-                        ReadService.command(this, ReadService.ACTION_OPEN_AND_PLAY, fresh.id, startPage, 0)
+                        ReadService.command(this, ReadService.ACTION_OPEN_AND_PLAY, fresh.id, startPage)
                     }
                     2 -> {
                         store.setFavorite(fresh.id, !fresh.favorite)

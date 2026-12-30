@@ -1,4 +1,4 @@
-# Listen Book — Play Store PDF Okuyucuları Analizi ve Eksikler (29 Aralık 2026)
+# Kitap Dinle (Listen Book) — Play Store PDF Okuyucuları Analizi ve Eksikler (29 Aralık 2026)
 
 Not: Mağaza sıralaması canlı sorgulanamadı (web araması o an kapalıydı); aşağıdaki
 değerlendirme Play Store'da en çok kullanılan PDF okuyucuların bilinen özellikleri ve
@@ -19,7 +19,7 @@ kullanıcı yorumlarındaki yaygın şikâyetlere dayanır.
 | **Lithium** | Sade EPUB okuyucu | PDF yok |
 | **Google Play Books** | Bulut, eşitleme, doğal ses | PDF'te sınırlı raf, TTS ücretli/ülkeye bağlı |
 
-## 2. Listen Book'un rakiplere göre daha iyi olduğu noktalar
+## 2. Kitap Dinle'nin rakiplere göre daha iyi olduğu noktalar
 - **Sadece işine yarayan iki ekran**: kitaplık + okuyucu. Menü ve özellik kalabalığı yok.
 - **Ücretsiz doğal ses**: Edge neural sesleri API anahtarı istemez; internet yoksa
   cihaz TTS'ine kendiliğinden düşer. Rakiplerin çoğunda doğal ses ücretli/abonelikli.

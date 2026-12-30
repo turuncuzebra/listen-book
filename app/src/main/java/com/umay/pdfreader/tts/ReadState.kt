@@ -10,7 +10,10 @@ object ReadState {
         val page: Int = 0,
         val pageCount: Int = 0,
         val playing: Boolean = false,
-        val message: String? = null
+        val message: String? = null,
+        val chunkText: String = "",
+        val chunkIndex: Int = -1,
+        val chunkCount: Int = 0
     )
 
     @Volatile

@@ -1,6 +1,6 @@
-# Listen Book — Gizlilik Politikası / Privacy Policy
+# Kitap Dinle — Gizlilik Politikası / Privacy Policy
 
-Son güncelleme / Last update: **29 Aralık 2026**
+Son güncelleme / Last update: **30 Aralık 2026**
 
 Bu belge iki dillidir. Türkçe metin önce, İngilizce metin sonra gelir.
 
@@ -9,7 +9,7 @@ Bu belge iki dillidir. Türkçe metin önce, İngilizce metin sonra gelir.
 ## TÜRKÇE
 
 ### 1. Sorumlu
-Uygulama: **Listen Book** (paket adı `com.umay.listenbook`).
+Uygulama: **Kitap Dinle** (eski adı Listen Book; paket adı `com.umay.listenbook`).
 Geliştirici: UMAY / Cengiz Kılıç.
 İletişim: Mağaza sayfasındaki geliştirici e-postası.
 
@@ -28,7 +28,8 @@ Aşağıdaki veriler **yalnız telefonda** saklanır, tarafımıza gönderilmez:
   bağlantı bilgileri Google'a iletilebilir. Bkz. Google Gizlilik Politikası:
   https://policies.google.com/privacy
 - **Doğal ses (isteğe bağlı, ücretsiz Edge Read Aloud)**: okunacak cümle parçası metni
-  ses üretimi için Microsoft servisine gönderilir. İnternet yoksa veya sen “Cihaz sesi”
+  ses üretimi için Microsoft servisine gönderilir. Üretilen ses dosyaları hızlı okuma için
+  cihazda geçici önbellekte (`cache/tts`) tutulur. İnternet yoksa veya sen “Cihaz sesi”
   motorunu seçersen bu servise hiçbir metin gönderilmez; okuma cihazda yapılır.
 - PDF dosyaları ve kayıtlar hiçbir sunucuya yüklenmez.
 
@@ -55,7 +56,7 @@ Bu politika güncellenirse yeni sürüm bu sayfada yayımlanır.
 ## ENGLISH
 
 ### 1. Controller
-App: **Listen Book** (`com.umay.listenbook`). Developer: UMAY / Cengiz Kılıç.
+App: **Kitap Dinle** (formerly Listen Book; package `com.umay.listenbook`). Developer: UMAY / Cengiz Kılıç.
 Contact: the developer e-mail on the store listing.
 
 ### 2. Data kept on device

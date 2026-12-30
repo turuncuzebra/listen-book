@@ -1,7 +1,10 @@
 package com.umay.pdfreader.tts
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -13,16 +16,20 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Listen Book ses motoru.
+ * Kitap Dinle ses motoru.
  *  - "edge": ücretsiz çevrimiçi doğal ses (internet gerekir).
  *  - "builtin": cihazın Android TTS motoru (çevrimdışı çalışır).
  *  - "auto": internet varsa doğal ses, yoksa ya da hata olursa yerleşik ses.
- * Yerleşik motor her zaman hazırlanır; böylece internet olmadan da okuma sürer.
+ *
+ * Üretilen doğal ses dosyaları `cache/tts/` altında saklanır. Sıradaki cümleler
+ * [prefetch] ile arka planda hazırlanır; böylece okuma sırasında bekleme olmaz.
  */
 class TtsManager(
     context: Context,
@@ -43,6 +50,13 @@ class TtsManager(
     @Volatile private var currentId: String? = null
     @Volatile private var currentText: String = ""
     private var watchdog: Runnable? = null
+
+    // Ön hazırlık kuyruğu (yalnız doğal ses / Edge).
+    private val prefetchLock = Any()
+    private val prefetchQueue = ArrayDeque<String>()
+    private var prefetchActive: String? = null
+    private var prefetchJob: Job? = null
+
     @Volatile var rate: Float = prefs.getFloat(KEY_RATE, 1.0f)
         private set
     @Volatile var pitch: Float = prefs.getFloat(KEY_PITCH, 1.0f)
@@ -65,6 +79,7 @@ class TtsManager(
             builtinReady = false
             main.post { onReady(false) }
         }
+        scope.launch { pruneCache() }
     }
 
     private fun configureBuiltin() {
@@ -72,7 +87,12 @@ class TtsManager(
         try {
             t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
-                    main.post { cancelWatchdog() }
+                    main.post {
+                        if (!stopped && utteranceId != null && utteranceId == currentId) {
+                            // Konuşma başladı: zamanlayıcıyı konuşma süresine göre yenile.
+                            armWatchdog(utteranceId, 8_000L + speechWaitMs(currentText.length))
+                        }
+                    }
                 }
 
                 override fun onDone(utteranceId: String?) {
@@ -114,26 +134,34 @@ class TtsManager(
     }
 
     fun setRate(value: Float) {
-        rate = value.coerceIn(0.5f, 2.5f)
+        val next = value.coerceIn(0.5f, 2.5f)
+        if (next != rate) cancelPrefetch()
+        rate = next
         prefs.edit().putFloat(KEY_RATE, rate).apply()
         runCatching { builtin?.setSpeechRate(rate) }
     }
 
     fun setPitch(value: Float) {
-        pitch = value.coerceIn(0.5f, 2.0f)
+        val next = value.coerceIn(0.5f, 2.0f)
+        if (next != pitch) cancelPrefetch()
+        pitch = next
         prefs.edit().putFloat(KEY_PITCH, pitch).apply()
         runCatching { builtin?.setPitch(pitch) }
     }
 
     fun setVoiceMode(mode: String) {
+        if (mode != voiceMode) cancelPrefetch()
         voiceMode = mode
         prefs.edit().putString(KEY_VOICE, mode).apply()
     }
 
     fun setEngineMode(mode: String) {
+        if (mode != engineMode) cancelPrefetch()
         engineMode = mode
         prefs.edit().putString(KEY_ENGINE, mode).apply()
     }
+
+    // ── Okuma ────────────────────────────────────────────────
 
     /** Metni okur; bitince onDone(id), hata olursa onError(id) çağrılır. */
     fun speak(text: String, utteranceId: String) {
@@ -147,24 +175,43 @@ class TtsManager(
             return
         }
         if (edgeAllowed()) {
+            val voice = EdgeTts.voiceFor(voiceMode, clean)
+            val ratePct = ratePercent(rate)
+            val pitchNow = pitch
+            val cached = cacheFile(clean, voice, ratePct, pitchNow)
+            if (cached.exists() && cached.length() > 0L) {
+                // Hazır ses: beklemeden çal.
+                synchronized(prefetchLock) { prefetchQueue.remove(clean) }
+                touch(cached)
+                playMp3(cached, utteranceId)
+                return
+            }
             edgeJob?.cancel()
+            synchronized(prefetchLock) { prefetchQueue.remove(clean) }
             edgeJob = scope.launch {
                 try {
-                    val file = File(cacheDir(), "tts_${utteranceId.hashCode()}_${System.nanoTime()}.mp3")
-                    val ratePct = ((rate - 1f) * 100f).roundToInt().coerceIn(-50, 100)
-                    EdgeTts.synthesize(
-                        text = clean,
-                        voice = EdgeTts.voiceFor(voiceMode, clean),
-                        ratePct = ratePct,
-                        pitchRatio = pitch,
-                        outFile = file
-                    )
+                    val temp = File(cacheDir(), ".tmp_${System.nanoTime()}.mp3")
+                    val ok = withTimeoutOrNull(SYNTH_TIMEOUT_MS) {
+                        EdgeTts.synthesize(
+                            text = clean,
+                            voice = voice,
+                            ratePct = ratePct,
+                            pitchRatio = pitchNow,
+                            outFile = temp
+                        )
+                        true
+                    } ?: false
+                    if (!ok) {
+                        temp.delete()
+                        throw IllegalStateException("Ses üretilemedi")
+                    }
+                    val playable = storeInCache(temp, cached)
                     main.post {
                         if (stopped || currentId != utteranceId) {
-                            file.delete()
+                            if (playable != cached) playable.delete()
                             return@post
                         }
-                        playMp3(file, utteranceId)
+                        playMp3(playable, utteranceId)
                     }
                 } catch (_: Throwable) {
                     main.post {
@@ -192,8 +239,12 @@ class TtsManager(
             }
             t.setSpeechRate(rate)
             t.setPitch(pitch)
-            armWatchdog(utteranceId, text.length)
-            t.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            armWatchdog(utteranceId, 20_000L + speechWaitMs(text.length))
+            val params = Bundle().apply {
+                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            }
+            t.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
         } catch (_: Throwable) {
             main.post { if (!stopped && currentId == utteranceId) onError(utteranceId) }
         }
@@ -217,56 +268,88 @@ class TtsManager(
         }
     }
 
+    private fun speechAttrs(): AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
     private fun playMp3(file: File, utteranceId: String) {
         try {
             stopInternalPlayer()
             val mp = MediaPlayer()
             player = mp
+            mp.setAudioAttributes(speechAttrs())
             mp.setDataSource(file.absolutePath)
             mp.setOnCompletionListener { completed ->
+                if (player !== completed) {
+                    runCatching { completed.release() }
+                    return@setOnCompletionListener
+                }
                 cancelWatchdog()
                 runCatching { completed.release() }
                 if (player === completed) player = null
-                file.delete()
+                touch(file)
                 if (!stopped && currentId == utteranceId) onDone(utteranceId)
             }
             mp.setOnErrorListener { failed, _, _ ->
-                cancelWatchdog()
-                runCatching { failed.release() }
-                if (player === failed) player = null
-                file.delete()
-                if (!stopped && currentId == utteranceId) {
-                    val t = builtin
-                    if (builtinReady && t != null) {
-                        speakBuiltin(currentText, utteranceId)
-                    } else {
-                        onError(utteranceId)
+                if (player === failed) {
+                    cancelWatchdog()
+                    runCatching { failed.release() }
+                    player = null
+                    // Bozuk/eksik önbellek dosyası bir daha kullanılmasın.
+                    runCatching { file.delete() }
+                    if (!stopped && currentId == utteranceId) {
+                        val t = builtin
+                        if (builtinReady && t != null) {
+                            speakBuiltin(currentText, utteranceId)
+                        } else {
+                            onError(utteranceId)
+                        }
                     }
+                } else {
+                    runCatching { failed.release() }
                 }
                 true
             }
-            armWatchdog(utteranceId, 0)
+            armWatchdog(utteranceId, 20_000L)
             mp.prepareAsync()
             mp.setOnPreparedListener { ready ->
+                if (player !== ready) {
+                    runCatching { ready.release() }
+                    return@setOnPreparedListener
+                }
                 if (stopped || currentId != utteranceId) {
                     runCatching { ready.release() }
                     if (player === ready) player = null
-                } else {
+                    return@setOnPreparedListener
+                }
+                try {
                     ready.start()
+                    // Zamanlayıcı sesin gerçek süresine göre: uzun cümleler yarıda kesilmez.
+                    val duration = ready.duration
+                    val wait = if (duration > 0) duration.toLong() + 15_000L else 120_000L
+                    armWatchdog(utteranceId, wait)
+                } catch (_: Throwable) {
+                    runCatching { ready.release() }
+                    if (player === ready) player = null
+                    if (!stopped && currentId == utteranceId) onError(utteranceId)
                 }
             }
         } catch (_: Throwable) {
-            file.delete()
-            if (!stopped && currentId == utteranceId) onError(utteranceId)
+            if (!stopped && currentId == utteranceId) {
+                val t = builtin
+                if (builtinReady && t != null) speakBuiltin(currentText, utteranceId) else onError(utteranceId)
+            }
         }
     }
 
-    private fun armWatchdog(utteranceId: String, textLength: Int) {
+    private fun armWatchdog(utteranceId: String, waitMs: Long) {
         cancelWatchdog()
-        val wait = (20_000L + (textLength * 140L) / rate.coerceAtLeast(0.5f)).toLong()
+        val wait = waitMs.coerceAtLeast(5_000L)
         val r = Runnable {
             if (!stopped && currentId == utteranceId) {
                 stopInternalPlayer()
+                runCatching { builtin?.stop() }
                 onError(utteranceId)
             }
         }
@@ -278,6 +361,10 @@ class TtsManager(
         watchdog?.let { main.removeCallbacks(it) }
         watchdog = null
     }
+
+    /** Yerleşik ses için uzun cümlelerde konuşma süresi tahmini (ms). */
+    private fun speechWaitMs(textLength: Int): Long =
+        (textLength * 160L / rate.coerceAtLeast(0.5f)).toLong()
 
     private fun stopInternalPlayer() {
         edgeJob?.cancel()
@@ -301,16 +388,160 @@ class TtsManager(
 
     fun shutdown() {
         stop()
+        cancelPrefetch()
         runCatching { builtin?.shutdown() }
         builtin = null
         builtinReady = false
         runCatching { scope.cancel() }
     }
 
+    // ── Ön hazırlık (doğal ses) ──────────────────────────────
+
+    /**
+     * Sıradaki cümleleri arka planda sese çevirir. Liste her çağrıda en güncel
+     * pencereyle değiştirilir; zaten hazır olanlar atlanır.
+     */
+    fun prefetch(texts: List<String>) {
+        if (!edgeAllowed()) {
+            cancelPrefetch()
+            return
+        }
+        val wanted = texts.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_PREFETCH_ITEMS)
+        if (wanted.isEmpty()) return
+        val voiceNow = voiceMode
+        val rateNow = rate
+        val pitchNow = pitch
+        val ratePct = ratePercent(rateNow)
+        synchronized(prefetchLock) {
+            val fresh = ArrayList<String>()
+            for (t in wanted) {
+                val f = cacheFile(t, EdgeTts.voiceFor(voiceNow, t), ratePct, pitchNow)
+                if (f.exists() && f.length() > 0L) continue
+                if (t == prefetchActive) continue
+                fresh.add(t)
+            }
+            prefetchQueue.clear()
+            prefetchQueue.addAll(fresh)
+            if (prefetchQueue.isNotEmpty() && prefetchJob?.isActive != true) {
+                prefetchJob = scope.launch { runPrefetchLoop(voiceNow, ratePct, pitchNow) }
+            }
+        }
+    }
+
+    /** Kuyrukta bekleyen ya da hazırlanmakta olan ses var mı? */
+    fun hasPrefetchWork(): Boolean = synchronized(prefetchLock) {
+        prefetchActive != null || prefetchQueue.isNotEmpty() || prefetchJob?.isActive == true
+    }
+
+    fun cancelPrefetch() {
+        synchronized(prefetchLock) {
+            prefetchQueue.clear()
+            prefetchJob?.cancel()
+            prefetchJob = null
+            prefetchActive = null
+        }
+    }
+
+    private suspend fun runPrefetchLoop(voice: String, ratePct: Int, pitchNow: Float) {
+        while (true) {
+            val text = synchronized(prefetchLock) {
+                if (prefetchQueue.isEmpty() || !edgeAllowed()) {
+                    prefetchQueue.clear()
+                    prefetchActive = null
+                    return@synchronized ""
+                }
+                val next = prefetchQueue.removeFirst()
+                prefetchActive = next
+                next
+            }
+            if (text.isEmpty()) break
+            try {
+                val target = cacheFile(text, EdgeTts.voiceFor(voice, text), ratePct, pitchNow)
+                if (!(target.exists() && target.length() > 0L)) {
+                    val temp = File(cacheDir(), ".tmp_${System.nanoTime()}.mp3")
+                    val done = withTimeoutOrNull(SYNTH_TIMEOUT_MS) {
+                        EdgeTts.synthesize(
+                            text = text,
+                            voice = EdgeTts.voiceFor(voice, text),
+                            ratePct = ratePct,
+                            pitchRatio = pitchNow,
+                            outFile = temp
+                        )
+                        true
+                    } ?: false
+                    if (done && temp.exists() && temp.length() > 0L) {
+                        val stored = storeInCache(temp, target)
+                        touch(stored)
+                    } else {
+                        runCatching { temp.delete() }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Ön hazırlık başarısız olursa okuma anında yeniden denenir.
+            } finally {
+                synchronized(prefetchLock) { prefetchActive = null }
+            }
+        }
+        pruneCache()
+    }
+
+    // ── Önbellek ─────────────────────────────────────────────
+
+    private fun ratePercent(value: Float): Int =
+        ((value - 1f) * 100f).roundToInt().coerceIn(-50, 100)
+
     private fun cacheDir(): File {
         val dir = File(appContext.cacheDir, "tts")
         dir.mkdirs()
         return dir
+    }
+
+    private fun cacheFile(text: String, voice: String, ratePct: Int, pitchNow: Float): File {
+        val raw = "v2|$voice|$ratePct|${String.format(Locale.US, "%.2f", pitchNow)}|$text"
+        val digest = MessageDigest.getInstance("SHA-1").digest(raw.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { String.format(Locale.US, "%02x", it) }.take(32)
+        return File(cacheDir(), "$hex.mp3")
+    }
+
+    /** Geçici dosyayı önbelleğe taşır; taşınamazsa geçici dosyayı döndürür. */
+    private fun storeInCache(temp: File, target: File): File {
+        return try {
+            if (target.exists()) target.delete()
+            if (temp.renameTo(target)) {
+                target
+            } else {
+                temp.copyTo(target, overwrite = true)
+                runCatching { temp.delete() }
+                target
+            }
+        } catch (_: Throwable) {
+            temp
+        }
+    }
+
+    private fun touch(file: File) {
+        runCatching { file.setLastModified(System.currentTimeMillis()) }
+    }
+
+    private fun pruneCache() {
+        try {
+            val dir = cacheDir()
+            val now = System.currentTimeMillis()
+            val files = dir.listFiles()?.filter { it.isFile } ?: return
+            for (f in files) {
+                if (f.name.startsWith(".tmp_") && now - f.lastModified() > 60 * 60 * 1000L) {
+                    runCatching { f.delete() }
+                }
+            }
+            val cached = files.filter { it.name.endsWith(".mp3") && !it.name.startsWith(".") }
+            var total = cached.sumOf { it.length() }
+            if (total <= MAX_CACHE_BYTES) return
+            for (f in cached.sortedBy { it.lastModified() }) {
+                if (total <= MAX_CACHE_BYTES * 3 / 4) break
+                val len = f.length()
+                if (runCatching { f.delete() }.getOrDefault(false)) total -= len
+            }
+        } catch (_: Throwable) { }
     }
 
     companion object {
@@ -319,6 +550,9 @@ class TtsManager(
         private const val KEY_PITCH = "pitch"
         private const val KEY_VOICE = "voice"
         private const val KEY_ENGINE = "engine"
+        private const val SYNTH_TIMEOUT_MS = 45_000L
+        private const val MAX_PREFETCH_ITEMS = 8
+        private const val MAX_CACHE_BYTES = 80L * 1024L * 1024L
 
         fun rate(context: Context): Float =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(KEY_RATE, 1.0f)

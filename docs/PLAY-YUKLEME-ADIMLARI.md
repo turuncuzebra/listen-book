@@ -1,6 +1,6 @@
-# Listen Book — Play Console'a Yükleme Adımları
+# Kitap Dinle — Play Console'a Yükleme Adımları
 
-Hazır dosya: `cikti/Listen-Book-1.1.aab` (imzalı, `jarsigner` doğrulandı, versionCode 2).
+Hazır dosya: `cikti/Kitap-Dinle-1.2.aab` (imzalı, `jarsigner` doğrulandı, versionCode 3).
 İmza anahtarı: `app/GUNCELLEME_ANAHTARLARI/umay-release.jks` + `app/keystore.properties`
 (depoda yok, kaybetme).
 
@@ -15,7 +15,7 @@ Hazır dosya: `cikti/Listen-Book-1.1.aab` (imzalı, `jarsigner` doğrulandı, ve
 ## 1. Play Console'da uygulamayı oluştur
 1. https://play.google.com/console → **Uygulamalar → Uygulama oluştur**.
 2. Alanlar:
-   - Uygulama adı: `Listen Book: Sesli PDF Oku`
+   - Uygulama adı: `Kitap Dinle: Sesli PDF Oku`
    - Varsayılan dil: Türkçe
    - Uygulama türü: Uygulama
    - Ücretsiz
@@ -43,11 +43,12 @@ Hazır dosya: `cikti/Listen-Book-1.1.aab` (imzalı, `jarsigner` doğrulandı, ve
 
 ## 4. İlk AAB ve kapalı test
 1. **Test ve yayınlama → Kapalı test → Yeni sürüm**.
-2. `cikti/Listen-Book-1.1.aab` dosyasını yükle. Play App Signing'i kabul et.
+2. `cikti/Kitap-Dinle-1.2.aab` dosyasını yükle. Play App Signing'i kabul et.
 3. Sürüm notları:
    ```
-   Listen Book 1.1: sesli okuma (çevrimdışı cihaz sesi + ücretsiz doğal ses), kilit ekranı
-   denetimleri, widget, kayıt, gece/gündüz ve neon temalar, raf sıralama/favoriler.
+   Kitap Dinle 1.2: okunan cümle koyu turuncu satırda büyük yazıyla görünür; sonraki cümleler
+   arka planda hazırlanır; uzun okumada durma hatası düzeltildi; kaldığın cümleden devam;
+   rafın üstünde neon çizgi ve derinlikli raf arka fonu; uygulamanın adı Kitap Dinle oldu.
    ```
 4. Test kullanıcıları: `docs/KAPALI-TEST-KULLANICILARI.md` listesini yapıştır.
 5. İncelemeye gönder → yayına al (kapalı test).
@@ -59,7 +60,7 @@ Hazır dosya: `cikti/Listen-Book-1.1.aab` (imzalı, `jarsigner` doğrulandı, ve
 - 12 test kullanıcısı + 14 gün sonra **Üretim → Üretime geç** başvurusu.
 
 ## 6. Gerçek reklam geliri (sonradan)
-1. https://admob.google.com → Uygulama ekle → Android → Listen Book.
+1. https://admob.google.com → Uygulama ekle → Android → Kitap Dinle.
 2. Uygulama kimliği ve banner / geçiş / ödüllü reklam birimleri oluştur.
 3. `app/local.properties` (veya ortam değişkenleri) içine yaz:
    ```
@@ -76,7 +77,7 @@ Hazır dosya: `cikti/Listen-Book-1.1.aab` (imzalı, `jarsigner` doğrulandı, ve
 
 ## Doğrulama komutları
 ```bash
-jarsigner -verify cikti/Listen-Book-1.1.aab
-aapt dump badging cikti/Listen-Book-1.1.apk | head -5
+jarsigner -verify cikti/Kitap-Dinle-1.2.aab
+aapt dump badging cikti/Kitap-Dinle-1.2.apk | head -5
 ```
-Beklenen: `package: name='com.umay.listenbook' versionCode='2' versionName='1.1-listenbook'`.
+Beklenen: `package: name='com.umay.listenbook' versionCode='3' versionName='1.2-kitapdinle'`.

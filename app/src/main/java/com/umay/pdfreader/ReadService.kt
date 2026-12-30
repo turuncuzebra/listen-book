@@ -52,6 +52,7 @@ class ReadService : Service() {
         const val ACTION_SET_RATE = "com.umay.listenbook.action.SET_RATE"
         const val ACTION_SET_VOICE = "com.umay.listenbook.action.SET_VOICE"
         const val ACTION_SET_ENGINE = "com.umay.listenbook.action.SET_ENGINE"
+        const val ACTION_PREPARE = "com.umay.listenbook.action.PREPARE"
 
         const val EXTRA_BOOK_ID = "book_id"
         const val EXTRA_PAGE = "page"
@@ -59,6 +60,10 @@ class ReadService : Service() {
         const val EXTRA_RATE = "rate"
         const val EXTRA_VOICE = "voice"
         const val EXTRA_ENGINE = "engine"
+        private const val EXTRA_ENSURE_FG = "ensure_fg"
+
+        private const val PREFETCH_CHUNKS = 4
+        private const val PREFETCH_NEXT_CHUNKS = 3
 
         private const val CHANNEL_ID = "listenbook_playback"
         private const val NOTIF_ID = 4101
@@ -68,12 +73,28 @@ class ReadService : Service() {
         private const val KEY_LAST_CHUNK = "last_chunk"
         private const val KEY_SAVED_AT = "saved_at"
 
-        fun command(context: Context, action: String, bookId: String? = null, page: Int = -1, chunk: Int = 0) {
+        fun command(context: Context, action: String, bookId: String? = null, page: Int = -1, chunk: Int = -1) {
             val intent = Intent(context, ReadService::class.java).setAction(action)
             if (bookId != null) intent.putExtra(EXTRA_BOOK_ID, bookId)
             if (page >= 0) intent.putExtra(EXTRA_PAGE, page)
             intent.putExtra(EXTRA_CHUNK, chunk)
-            runCatching { ContextCompat.startForegroundService(context.applicationContext, intent) }
+            val app = context.applicationContext
+            if (action == ACTION_OPEN_AND_PLAY || action == ACTION_PLAY || action == ACTION_TOGGLE) {
+                // Yalnız sesli okumayı başlatan komutlar ön plan servisi ister.
+                intent.putExtra(EXTRA_ENSURE_FG, true)
+                runCatching { ContextCompat.startForegroundService(app, intent) }
+            } else {
+                // Diğerleri ön plan başlatmaz; aksi halde 5 saniyelik süre ihlali çökmesi olur.
+                runCatching { app.startService(intent) }
+            }
+        }
+
+        /** Okuyucu sayfayı açınca sıradaki cümleleri arka planda hazırlatır (ses çalmaz). */
+        fun prepare(context: Context, bookId: String, page: Int) {
+            val intent = Intent(context, ReadService::class.java).setAction(ACTION_PREPARE)
+            intent.putExtra(EXTRA_BOOK_ID, bookId)
+            intent.putExtra(EXTRA_PAGE, page)
+            runCatching { context.applicationContext.startService(intent) }
         }
 
         fun setRate(context: Context, rate: Float) {
@@ -113,6 +134,12 @@ class ReadService : Service() {
     private var wantPlay = false
     private var chunks: List<String> = emptyList()
     private var chunkIndex: Int = 0
+    private var currentChunkText: String = ""
+    private var upcomingPageChunks: List<String> = emptyList()
+    private var upcomingPageIndex: Int = -1
+    private var upcomingLoading = false
+    private var preparePending = 0
+    private var prepareWait = 0
     private var generation = 0
     private var errorRetries = 0
     private var consecutiveSkips = 0
@@ -181,11 +208,25 @@ class ReadService : Service() {
                 pageCount = it.pageCount
             }
             currentPage = prefs.getInt(KEY_LAST_PAGE, 0).coerceAtLeast(0)
+            chunkIndex = prefs.getInt(KEY_LAST_CHUNK, 0).coerceAtLeast(0)
+        }
+    }
+
+    private val prepareStopCheck = object : Runnable {
+        override fun run() {
+            if (playing || foregroundStarted) return
+            val busy = preparePending > 0 || tts?.hasPrefetchWork() == true
+            if (busy && prepareWait < 120) {
+                prepareWait++
+                main.postDelayed(this, 500L)
+            } else {
+                stopSelfIfIdle()
+            }
         }
     }
 
     private fun setupMediaSession() {
-        val session = MediaSessionCompat(this, "ListenBook")
+        val session = MediaSessionCompat(this, "KitapDinle")
         session.setCallback(object : MediaSessionCompat.Callback() {
             override fun onPlay() = play()
             override fun onPause() = pause()
@@ -200,24 +241,68 @@ class ReadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action ?: return START_NOT_STICKY
+        val action = intent?.action
+        if (action == null) {
+            stopSelfIfIdle()
+            return START_NOT_STICKY
+        }
+        // startForegroundService ile gelen her istekte hemen bildirim göster (5 sn kuralı).
+        if (intent.getBooleanExtra(EXTRA_ENSURE_FG, false) || action == ACTION_OPEN_AND_PLAY) {
+            startForegroundNow()
+        }
         when (action) {
             ACTION_OPEN_AND_PLAY -> {
-                val id = intent.getStringExtra(EXTRA_BOOK_ID) ?: return START_NOT_STICKY
-                val page = intent.getIntExtra(EXTRA_PAGE, 0)
-                val chunk = intent.getIntExtra(EXTRA_CHUNK, 0)
-                openAndPlay(id, page, chunk)
+                val id = intent.getStringExtra(EXTRA_BOOK_ID)
+                if (id == null) {
+                    stopIfNotPlaying()
+                } else {
+                    val page = intent.getIntExtra(EXTRA_PAGE, 0)
+                    val chunk = intent.getIntExtra(EXTRA_CHUNK, -1)
+                    openAndPlay(id, page, chunk)
+                }
             }
-            ACTION_PLAY -> play()
-            ACTION_PAUSE -> pause()
-            ACTION_TOGGLE -> if (playing) pause() else play()
+            ACTION_PLAY -> {
+                play()
+                stopIfNotPlaying()
+            }
+            ACTION_PAUSE -> {
+                pause()
+                stopSelfIfIdle()
+            }
+            ACTION_TOGGLE -> {
+                if (playing) {
+                    pause()
+                } else {
+                    play()
+                    stopIfNotPlaying()
+                }
+            }
             ACTION_STOP -> stopAndExit()
-            ACTION_NEXT -> nextPage()
-            ACTION_PREV -> prevPage()
+            ACTION_NEXT -> {
+                nextPage()
+                stopSelfIfIdle()
+            }
+            ACTION_PREV -> {
+                prevPage()
+                stopSelfIfIdle()
+            }
             ACTION_SEEK -> {
-                val id = intent.getStringExtra(EXTRA_BOOK_ID) ?: return START_NOT_STICKY
-                val page = intent.getIntExtra(EXTRA_PAGE, 0)
-                seekPage(id, page)
+                val id = intent.getStringExtra(EXTRA_BOOK_ID)
+                if (id != null) {
+                    val page = intent.getIntExtra(EXTRA_PAGE, 0)
+                    seekPage(id, page)
+                }
+                stopSelfIfIdle()
+            }
+            ACTION_PREPARE -> {
+                val id = intent.getStringExtra(EXTRA_BOOK_ID)
+                val page = intent.getIntExtra(EXTRA_PAGE, -1)
+                if (id != null && page >= 0) {
+                    preparePage(id, page)
+                    schedulePrepareStopCheck()
+                } else {
+                    stopSelfIfIdle()
+                }
             }
             ACTION_SET_RATE -> {
                 val rate = intent.getFloatExtra(EXTRA_RATE, 1.0f)
@@ -236,17 +321,26 @@ class ReadService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Yalnız hız ayarı için çağrıldıysa ve okuma yoksa servisi kapat. */
+    /** Yalnız ayar için çağrıldıysa ve okuma yoksa servisi kapat. */
     private fun stopSelfIfIdle() {
         if (!playing && !foregroundStarted) stopSelf()
     }
 
+    /** Ön plana geçmiş ama okuma başlayamadıysa bildirimi kaldırıp servisi kapat. */
+    private fun stopIfNotPlaying() {
+        if (playing) return
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        foregroundStarted = false
+        stopSelf()
+    }
+
     // ── Dış komutlar ──────────────────────────────────────────
 
-    fun openAndPlay(id: String, page: Int, startChunk: Int = 0) {
+    fun openAndPlay(id: String, page: Int, startChunk: Int = -1) {
         val book = store.find(id)
         if (book == null) {
             main.post { emitMessage(getString(R.string.reader_missing)) }
+            stopIfNotPlaying()
             return
         }
         generation++
@@ -255,8 +349,22 @@ class ReadService : Service() {
         bookTitle = book.title
         pageCount = book.pageCount.coerceAtLeast(1)
         currentPage = page.coerceIn(0, pageCount - 1)
-        chunkIndex = startChunk.coerceAtLeast(0)
+        // -1: aynı kitap/sayfada kaldığı cümleden devam et. 0: sayfanın başından başla.
+        var start = startChunk
+        if (start < 0) {
+            val p = getSharedPreferences(PREFS, MODE_PRIVATE)
+            start = if (p.getString(KEY_LAST_BOOK, null) == id && p.getInt(KEY_LAST_PAGE, -1) == currentPage) {
+                p.getInt(KEY_LAST_CHUNK, 0)
+            } else {
+                0
+            }
+        }
+        chunkIndex = start.coerceAtLeast(0)
         chunks = emptyList()
+        currentChunkText = ""
+        upcomingPageChunks = emptyList()
+        upcomingPageIndex = -1
+        upcomingLoading = false
         errorRetries = 0
         consecutiveSkips = 0
         engineRetries = 0
@@ -327,6 +435,7 @@ class ReadService : Service() {
         generation++
         main.removeCallbacksAndMessages(null)
         tts?.stop()
+        preparePending = 0
         savePosition()
         releaseWakeLock()
         abandonAudioFocus()
@@ -346,7 +455,11 @@ class ReadService : Service() {
         wantPlay = false
         generation++
         main.removeCallbacksAndMessages(null)
+        preparePending = 0
+        currentChunkText = ""
+        chunks = emptyList()
         tts?.stop()
+        tts?.cancelPrefetch()
         savePosition()
         releaseWakeLock()
         abandonAudioFocus()
@@ -374,6 +487,10 @@ class ReadService : Service() {
         currentPage = target
         chunkIndex = 0
         chunks = emptyList()
+        currentChunkText = ""
+        upcomingPageChunks = emptyList()
+        upcomingPageIndex = -1
+        upcomingLoading = false
         errorRetries = 0
         consecutiveSkips = 0
         store.updateProgress(id, currentPage, pageCount)
@@ -435,6 +552,9 @@ class ReadService : Service() {
                 chunks = list
                 errorRetries = 0
                 consecutiveSkips = 0
+                upcomingPageChunks = emptyList()
+                upcomingPageIndex = -1
+                upcomingLoading = false
                 val start = chunkIndex.coerceIn(0, list.size - 1)
                 emitMessage("")
                 speakChunk(start)
@@ -451,6 +571,7 @@ class ReadService : Service() {
         currentPage++
         chunkIndex = 0
         chunks = emptyList()
+        currentChunkText = ""
         store.updateProgress(bookId!!, currentPage, pageCount)
         publish(getString(R.string.reader_empty_page_skip))
         loadCurrentPage()
@@ -469,7 +590,9 @@ class ReadService : Service() {
             main.post { speakChunk(index + 1) }
             return
         }
+        currentChunkText = text
         publish(null)
+        enginePrefetchAhead(index + 1)
         tts?.speak(text, "$generation:$index")
     }
 
@@ -514,6 +637,10 @@ class ReadService : Service() {
         currentPage++
         chunkIndex = 0
         chunks = emptyList()
+        currentChunkText = ""
+        upcomingPageChunks = emptyList()
+        upcomingPageIndex = -1
+        upcomingLoading = false
         store.updateProgress(id, currentPage, pageCount)
         publish(null)
         loadCurrentPage()
@@ -524,6 +651,7 @@ class ReadService : Service() {
         if (id != null) {
             store.updateProgress(id, pageCount - 1, pageCount)
         }
+        currentChunkText = ""
         pauseInternal()
         emitMessage(getString(R.string.reader_book_finished))
         ReadState.update { it.copy(message = getString(R.string.reader_book_finished)) }
@@ -550,12 +678,92 @@ class ReadService : Service() {
                 page = currentPage,
                 pageCount = pageCount,
                 playing = playing,
-                message = message
+                message = message,
+                chunkText = currentChunkText,
+                chunkIndex = if (playing) chunkIndex else -1,
+                chunkCount = chunks.size
             )
         }
         updateMediaSession(id, title)
         updateNotification()
         ListenWidgetProvider.refreshAll(this)
+    }
+
+    // ── Ön hazırlık ──────────────────────────────────────────
+
+    /** Okuyucu bir sayfa açtığında (okuma yokken) sayfayı ve sonraki sayfayı sese hazırla. */
+    private fun preparePage(id: String, page: Int) {
+        if (playing && bookId == id) return
+        val book = store.find(id) ?: return
+        val file = File(store.booksDir, book.fileName)
+        if (!file.exists()) return
+        val engine = tts ?: return
+        if (!engine.isEdgeAllowed()) return
+        val safePage = page.coerceIn(0, (book.pageCount - 1).coerceAtLeast(0))
+        preparePending++
+        io.execute {
+            val text = runCatching { PdfTextExtractor.pageText(file, safePage) }.getOrDefault("")
+            val list = runCatching { TextChunker.chunks(text) }.getOrDefault(emptyList())
+            val next = if (safePage + 1 < book.pageCount) {
+                val raw = runCatching { PdfTextExtractor.pageText(file, safePage + 1) }.getOrDefault("")
+                runCatching { TextChunker.chunks(raw) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            main.post {
+                preparePending = (preparePending - 1).coerceAtLeast(0)
+                if (!playing && engine.isEdgeAllowed()) {
+                    val texts = list.take(PREFETCH_CHUNKS) + next.take(PREFETCH_NEXT_CHUNKS)
+                    engine.prefetch(texts)
+                }
+            }
+        }
+    }
+
+    private fun schedulePrepareStopCheck() {
+        main.removeCallbacks(prepareStopCheck)
+        prepareWait = 0
+        main.postDelayed(prepareStopCheck, 500L)
+    }
+
+    /** Okuma sırasında sıradaki cümleleri (ve sayfa sonundaysa sonraki sayfayı) hazırlar. */
+    private fun enginePrefetchAhead(fromIndex: Int) {
+        if (!playing) return
+        val id = bookId ?: return
+        val engine = tts ?: return
+        if (!engine.isEdgeAllowed()) return
+        val ahead = ArrayList<String>()
+        var i = fromIndex.coerceAtLeast(0)
+        while (i < chunks.size && ahead.size < PREFETCH_CHUNKS) {
+            ahead.add(chunks[i])
+            i++
+        }
+        if (ahead.size < PREFETCH_CHUNKS && currentPage + 1 < pageCount) {
+            val nextPage = currentPage + 1
+            if (upcomingPageIndex == nextPage) {
+                for (t in upcomingPageChunks) {
+                    if (ahead.size >= PREFETCH_CHUNKS + PREFETCH_NEXT_CHUNKS) break
+                    ahead.add(t)
+                }
+            } else if (!upcomingLoading) {
+                upcomingLoading = true
+                val file = File(store.booksDir, store.find(id)?.fileName ?: "")
+                val myGen = generation
+                io.execute {
+                    val raw = runCatching { PdfTextExtractor.pageText(file, nextPage) }.getOrDefault("")
+                    val list = runCatching { TextChunker.chunks(raw) }.getOrDefault(emptyList())
+                    main.post {
+                        upcomingLoading = false
+                        if (myGen == generation && nextPage == currentPage + 1 && playing) {
+                            upcomingPageChunks = list
+                            upcomingPageIndex = nextPage
+                            enginePrefetchAhead(fromIndex)
+                        }
+                    }
+                }
+            }
+        }
+        if (ahead.isNotEmpty()) engine.prefetch(ahead)
     }
 
     private fun emitMessage(message: String) {
@@ -569,7 +777,7 @@ class ReadService : Service() {
         val session = mediaSession ?: return
         try {
             val meta = android.support.v4.media.MediaMetadataCompat.Builder()
-                .putString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_TITLE, title.ifBlank { "Listen Book" })
+                .putString(android.support.v4.media.MediaMetadataCompat.METADATA_KEY_TITLE, title.ifBlank { getString(R.string.app_name) })
                 .putString(
                     android.support.v4.media.MediaMetadataCompat.METADATA_KEY_ARTIST,
                     getString(R.string.reader_session_meta, (currentPage + 1).coerceAtMost(pageCount.coerceAtLeast(1)), pageCount)
@@ -656,7 +864,7 @@ class ReadService : Service() {
         try {
             if (wakeLock?.isHeld == true) return
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "listenbook:read").apply {
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kitapdinle:read").apply {
                 setReferenceCounted(false)
                 acquire(6 * 60 * 60 * 1000L)
             }
@@ -706,6 +914,9 @@ class ReadService : Service() {
 
     private fun servicePending(action: String, requestCode: Int): PendingIntent {
         val intent = Intent(this, ReadService::class.java).setAction(action)
+        // Bildirimden gelen her komut önce bildirimi tazeler; böylece hem arka plandan
+        // başlatma kısıtına takılmaz hem de 5 saniyelik ön plan kuralı hemen karşılanır.
+        intent.putExtra(EXTRA_ENSURE_FG, true)
         return PendingIntent.getForegroundService(
             this, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -772,6 +983,7 @@ class ReadService : Service() {
         playing = false
         wantPlay = false
         generation++
+        preparePending = 0
         main.removeCallbacksAndMessages(null)
         try { unregisterReceiver(noisyReceiver) } catch (_: Throwable) { }
         tts?.shutdown()

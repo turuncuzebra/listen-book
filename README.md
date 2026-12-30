@@ -1,11 +1,11 @@
-# Listen Book — Sesli PDF Okuyucu (Android)
+# Kitap Dinle — Sesli PDF Okuyucu (Android)
 
-Listen Book, sade bir PDF okuyucudur: kitaplarını rafa koyar, sayfaları gezersin ve
-**sesli okutursun**. Türkçe, çevrimdışı kullanılabilir, reklamlı ücretsiz sürüm.
+Kitap Dinle (eski adı Listen Book), sade bir PDF okuyucudur: kitaplarını rafa koyar,
+sayfaları gezersin ve **sesli okutursun**. Türkçe, çevrimdışı kullanılabilir, reklamlı ücretsiz sürüm.
 
-- Paket adı: `com.umay.listenbook`
+- Paket adı: `com.umay.listenbook` (Play ve GitHub repo adı değişmedi)
 - Dil: Kotlin (Android, ViewBinding), minSdk 26, targetSdk 36
-- Sürüm: 1.1 (`versionCode 2`)
+- Sürüm: 1.2 (`versionCode 3`)
 - Eski UMAY PDF Okuyucu (`com.umay.pdfreader`) ile aynı anda kurulabilir; ayrı uygulamadır.
 
 ## Özellikler
@@ -22,9 +22,12 @@ Listen Book, sade bir PDF okuyucudur: kitaplarını rafa koyar, sayfaları gezer
 
 ### Okuyucu
 - PDF sayfası, iki parmakla yakınlaştırma, sayfa kaydırıcısı, önceki/sonraki.
-- Alt denetim çubuğu: **▶/⏸ Oynat-Duraklat**, **■ Durdur**, **⏺ Kaydet**, hız göstergesi.
+- Alt denetim çubuğu: **▶/⏸ Sesli oku-Duraklat**, **■ Durdur**, **⏺ Kaydet**, hız göstergesi.
 - Sesli okuma sayfayla senkron: ses sonraki sayfaya geçince ekran da geçer.
-- İstenen sayfadan başlama: okuyucuda sayfaya git ve Dinle'ye bas.
+- **Okunan cümle çubuğu**: okunan cümle, sayfanın altında koyu turuncu zeminli,
+  beyaz büyük yazılı bir satır olarak görünür.
+- İstenen sayfadan başlama: okuyucuda sayfaya git ve Sesli oku'ya bas; kaldığın cümleden devam eder.
+- **Oku / Dinle farkı**: kitaplıkta **Oku** kitabı açar (sayfaları görürsün), **Dinle** sesli okumayı başlatır.
 - **Kaydet**: sayfanın sesini WAV dosyasına kaydeder; **Kayıtlarım** ekranından dinlenir/silinir.
 - Zoom, kaydırma, boş/bozuk sayfa uyarıları.
 
@@ -34,7 +37,9 @@ Listen Book, sade bir PDF okuyucudur: kitaplarını rafa koyar, sayfaları gezer
   (Emel, Ahmet, Emma multilingual, Arapça Zariyah/Hamed). API anahtarı gerekmez.
 - **Otomatik**: internet varsa doğal ses, yoksa ya da hata olursa cihaz sesine düşer.
 - Kadın / Erkek / Çok dilli / Arapça ses; 0.75x–2.0x hız.
-- Cümle parçalarına bölme (PDFBox-Android metin çıkarımı), kaldığı parçadan devam.
+- Cümle parçalarına bölme (PDFBox-Android metin çıkarımı), kaldığı cümleden devam.
+- **Ön hazırlık**: doğal ses için sonraki cümleler ve sonraki sayfanın ilk cümleleri arka planda
+  sese çevrilir, `cache/tts/` altında saklanır; okuma sırasında bekleme olmaz.
 - Kulaklık çıkarılınca duraklatma, ses odağı yönetimi, uyku modunda okuma (wakelock).
 - **Kilit ekranı / bildirim denetimleri**: MediaSession ile önceki sayfa, oynat/duraklat,
   sonraki sayfa, Kitaplık, Durdur. Kulaklık play/pause tuşu çalışır.
@@ -74,8 +79,8 @@ JAVA_HOME=... ./gradlew assembleDebug
 ```
 
 İmza: `app/keystore.properties` ve `app/GUNCELLEME_ANAHTARLARI/umay-release.jks`
-(depoya eklenmez). Çıktılar `cikti/` klasöründe: `Listen-Book-1.1.apk`,
-`Listen-Book-1.1.aab`.
+(depoya eklenmez). Çıktılar `cikti/` klasöründe: `Kitap-Dinle-1.2.apk`,
+`Kitap-Dinle-1.2.aab`.
 
 ## Proje yapısı
 
@@ -99,5 +104,7 @@ app/src/main/java/com/umay/pdfreader/
 - Doğal ses, Microsoft Edge'in herkese açık Read Aloud uç noktasını kullanan
   resmî olmayan ama ücretsiz bir yoldur; çalışmazsa otomatik olarak cihaz sesine düşer.
 - Taranmış (metin katmanı olmayan) PDF sayfaları sesli okunamaz; uygulama kullanıcıyı uyarır.
+- Bazı taranmış PDF'lerin metin katmanı (OCR) hatalı kelimeler içerebilir; uygulama PDF'te
+  yazılı metni okur. Bu kelimeler uygulamadan değil PDF'in kendi metninden gelir.
 - Gizlilik: `docs/GIZLILIK-POLITIKASI.md` (GitHub Pages: `docs/gizlilik.html`).
 - Play yükleme notları: `docs/PLAY-MAGAZA-METINLERI.md`, `docs/PLAY-YUKLEME-ADIMLARI.md`.

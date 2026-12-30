@@ -173,6 +173,11 @@ class ReaderActivity : AppCompatActivity() {
         binding.bottomBar.background = Ui.rounded(t.surface, 0f, t.line, (1 * density).toInt()).apply {
             setCornerRadius(0f)
         }
+        // Okunan cümle çubuğu: koyu turuncu zemin, beyaz büyük yazı.
+        binding.tvReadChunk.background = Ui.rounded(
+            Color.parseColor("#B23A00"), 18f * density, t.accent, (1.5f * density).toInt()
+        )
+        binding.tvReadChunk.setTextColor(Color.WHITE)
         binding.btnPlay.background = Ui.rounded(t.accent, 1000f, null, 0)
         binding.btnPlay.setTextColor(t.onAccent)
         binding.btnStop.background = Ui.rounded(t.surfaceSoft, 1000f, t.line, (1 * density).toInt())
@@ -275,6 +280,9 @@ class ReaderActivity : AppCompatActivity() {
         store.updateProgress(bookId, target, pageCount)
         if (notifyService && ReadState.snap.bookId == bookId) {
             ReadService.command(this, ReadService.ACTION_SEEK, bookId, target)
+        } else if (!(ReadState.snap.bookId == bookId && ReadState.snap.playing)) {
+            // Okuma yokken bile sayfanın sesi arka planda hazırlansın.
+            ReadService.prepare(this, bookId, target)
         }
         updateChrome(target)
         binding.loading.isVisible = true
@@ -364,6 +372,10 @@ class ReaderActivity : AppCompatActivity() {
             else -> getString(R.string.reader_status_idle)
         }
         binding.tvReadStatus.text = status
+
+        val chunk = if (sameBook) snap.chunkText.trim() else ""
+        binding.tvReadChunk.isVisible = chunk.isNotEmpty()
+        if (chunk.isNotEmpty()) binding.tvReadChunk.text = chunk
     }
 
     private fun onPlayPauseTap() {

@@ -1,4 +1,4 @@
-# Listen Book — Kapalı Test Kullanıcıları
+# Kitap Dinle — Kapalı Test Kullanıcıları
 
 Kaynak: `test kullanıcı mail listesi.txt` (19 adres; 18 test + geliştirici hesabı).
 İstersen yeni kişileri de ekleyebilirsin; toplam en az 12 test kullanıcısı gerekir.
@@ -30,7 +30,7 @@ kavcartaha@gmail.com, aysedilmaccc@gmail.com, ahmetreis1543@gmail.com, cukur.nis
 ```
 
 ## Notlar
-- Listen Book ayrı bir Play uygulamasıdır (`com.umay.listenbook`). Eski UMAY PDF Okuyucu
+- Kitap Dinle (eski adı Listen Book) ayrı bir Play uygulamasıdır (`com.umay.listenbook`). Eski UMAY PDF Okuyucu
   (`com.umay.pdfreader`) test listesine dokunulmadı; aynı adresler yeni uygulamada da olabilir.
 - Test kullanıcıları uygulamayı **14 gün silmemeli**, birkaç kez açmalı.
 - Play test bağlantısı uygulama kapalı testte yayına alınınca:

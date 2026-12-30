@@ -1,26 +1,28 @@
-# Listen Book — Play Console Mağaza Metinleri
+# Kitap Dinle — Play Console Mağaza Metinleri
 
-Uygulama: **Listen Book** · Paket: `com.umay.listenbook` · Sürüm 1.1 (versionCode 2)
+Uygulama: **Kitap Dinle** · Paket: `com.umay.listenbook` · Sürüm 1.2 (versionCode 3)
 Kategori önerisi: Kitaplar ve Referans (alternatif: Eğitim)
 Gizlilik politikası URL'si (GitHub Pages açıldıktan sonra):
 `https://turuncuzebra.github.io/listen-book/gizlilik.html`
 
 ## 1. Uygulama adı (en fazla 30 karakter)
 ```
-Listen Book: Sesli PDF Oku
+Kitap Dinle: Sesli PDF Oku
 ```
 
 ## 2. Kısa açıklama (en fazla 80 karakter)
 ```
-PDF kitaplarını dinle: sesli okuma, raf, kilit ekranı denetimi, gece/gündüz tema.
+PDF kitaplarını dinle: sesli okuma, okunan cümleyi takip et, raf, kilit ekranı, gece/gündüz.
 ```
 
 ## 3. Tam açıklama (en fazla 4000 karakter)
 ```
-Listen Book, PDF kitaplarını okumak ve dinlemek için sade, hızlı bir okuyucudur. Kitaplarını rafa koyarsın; okumaya kaldığın yerden devam edersin, istersen uygulama kitabı senin için sesli okur.
+Kitap Dinle, PDF kitaplarını okumak ve dinlemek için sade, hızlı bir okuyucudur. Kitaplarını rafa koyarsın; okumaya kaldığın yerden devam edersin, istersen uygulama kitabı senin için sesli okur. Kitaplıkta Dinle kitabı sesli okur, Oku ise kitabı açar ve sayfaları gösterir.
 
 SESLİ OKUMA
-• Okuyucuda ▶ Oynat, ■ Durdur, ⏺ Kaydet düğmeleri
+• Okuyucuda ▶ Sesli oku, ■ Durdur, ⏺ Kaydet düğmeleri
+• Okunan cümle, sayfanın altında koyu turuncu satır olarak büyük yazıyla görünür
+• Sonraki cümleler arka planda hazırlanır; okuma kesintisiz sürer
 • Cihaz sesiyle çevrimdışı okuma (internet gerekmez)
 • İnternet varsa ücretsiz doğal ses (Kadın, Erkek, Çok dilli, Arapça)
 • 0.75x – 2.0x okuma hızı
@@ -35,7 +37,7 @@ KİLİT EKRANI VE WIDGET
 • Ekran kapalıyken okuma devam eder
 
 KİTAPLIK VE RAF
-• Tek raf: kitaplar gerçekçi bir raf çizgisi üzerinde yan yana
+• Tek raf: kitaplar neon çizgili, derinlikli rafın içinde yan yana
 • “Okumaya devam et” kartı: kapak, yüzde, sayfa ve Dinle/Oku düğmeleri
 • Kapak üzerinde yuvarlak okuma yüzdesi
 • Tümü ve ★ Favoriler filtresi

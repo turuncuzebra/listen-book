@@ -1,7 +1,10 @@
 package com.umay.pdfreader
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -21,6 +24,7 @@ import com.umay.pdfreader.tts.TtsManager
 import com.umay.pdfreader.ui.ThemeManager
 import com.umay.pdfreader.ui.Ui
 import com.umay.pdfreader.ui.UiTheme
+import android.media.AudioDeviceInfo
 import java.util.Locale
 import kotlin.math.abs
 
@@ -81,6 +85,7 @@ class SettingsActivity : AppCompatActivity() {
         initTestTts()
         applyTheme(ThemeManager.theme(this))
         refreshSelections()
+        refreshAudioOutput()
         updateAdUi()
     }
 
@@ -88,6 +93,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         applyTheme(ThemeManager.theme(this))
         refreshSelections()
+        refreshAudioOutput()
         updateAdUi()
         banner.refresh()
         mainHandler.removeCallbacks(adTicker)
@@ -168,6 +174,26 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnRecordings.setTextColor(t.text)
         binding.btnRewardSettings.background = Ui.rounded(t.surfaceSoft, 1000f, t.accent, (1 * density).toInt())
         binding.btnRewardSettings.setTextColor(t.accent)
+        binding.tvOutput.setTextColor(t.accent)
+    }
+
+    /** Şu an sesin hangi çıkışa gideceğini gösterir (hoparlör / kulaklık). */
+    private fun refreshAudioOutput() {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val types = runCatching {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }.toSet()
+        }.getOrDefault(emptySet())
+        val bleHeadset = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (AudioDeviceInfo.TYPE_BLE_HEADSET in types || AudioDeviceInfo.TYPE_BLE_SPEAKER in types)
+        val label = when {
+            AudioDeviceInfo.TYPE_USB_HEADSET in types -> getString(R.string.settings_output_usb)
+            AudioDeviceInfo.TYPE_WIRED_HEADSET in types ||
+                AudioDeviceInfo.TYPE_WIRED_HEADPHONES in types -> getString(R.string.settings_output_wired)
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP in types ||
+                AudioDeviceInfo.TYPE_BLUETOOTH_SCO in types || bleHeadset -> getString(R.string.settings_output_bt)
+            else -> getString(R.string.settings_output_none)
+        }
+        binding.tvOutput.text = getString(R.string.settings_output_value, label)
     }
 
     private fun styleChip(view: TextView, selected: Boolean, t: UiTheme) {

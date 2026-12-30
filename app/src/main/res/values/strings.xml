@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Listen Book</string>
-    <string name="brand">LISTEN</string>
-    <string name="brand_sub">BOOK</string>
+    <string name="app_name">Kitap Dinle</string>
+    <string name="brand">KİTAP</string>
+    <string name="brand_sub">DİNLE</string>
     <string name="add_pdf">＋ PDF ekle</string>
     <string name="resume_label">OKUMAYA DEVAM ET</string>
     <string name="resume_action">Oku  →</string>
     <string name="hero_play">▶ Dinle</string>
     <string name="hero_pause">⏸ Duraklat</string>
-    <string name="hero_hint">Kaldığın yerden sesli okur. Ekran kapalıyken de devam eder.</string>
+    <string name="hero_hint">Dinle: kitabı kaldığın cümleden sesli okur. Oku: kitabı açar, sayfaları görürsün.</string>
     <string name="empty_title">Rafın henüz boş</string>
     <string name="empty_text">Bir PDF ekle; kitabın rafa yerleşsin, sesli okumaya başla.</string>
     <string name="empty_action">İlk kitabını ekle</string>
@@ -48,7 +48,7 @@
     <string name="back">Geri</string>
     <string name="favorite_content">Favori</string>
     <string name="book_cover">Kitap kapağı</string>
-    <string name="reader_play">Oynat</string>
+    <string name="reader_play">Sesli oku</string>
     <string name="reader_pause">Duraklat</string>
     <string name="reader_stop">Durdur</string>
     <string name="reader_stop_btn">■ Durdur</string>
@@ -100,7 +100,7 @@
     <string name="engine_builtin">Cihaz sesi</string>
     <string name="settings_engine_hint">Otomatik: internet varsa ücretsiz doğal sesi (Edge neural) kullanır, yoksa cihazın ses motoruna geçer. Cihaz sesi tamamen çevrimdışı çalışır.</string>
     <string name="settings_test_voice">▶ Sesi dene</string>
-    <string name="settings_test_phrase">Merhaba, ben Listen Book. Kitaplarını sesli okuyabilirim.</string>
+    <string name="settings_test_phrase">Merhaba, ben Kitap Dinle. Kitaplarını sesli okuyabilirim.</string>
     <string name="settings_test_started">Ses deneniyor…</string>
     <string name="settings_test_failed">Ses motoru başlatılamadı.</string>
     <string name="settings_recordings">KAYITLAR</string>
@@ -108,7 +108,13 @@
     <string name="settings_open_recordings">🎧 Kayıtlarım</string>
     <string name="settings_ads">REKLAM</string>
     <string name="settings_ads_hint">Banner her ekranın altında sabittir. Ödüllü reklam izlersen 30 dakika reklamsız okursun.</string>
-    <string name="settings_about">Listen Book 1.1 • Kitapların cihazında kalır. Reklamlar için internet kullanılır.</string>
+    <string name="settings_about">Kitap Dinle 1.2 • Kitapların cihazında kalır. Reklamlar için internet kullanılır.</string>
+    <string name="settings_output_label">Ses çıkışı</string>
+    <string name="settings_output_value">Ses çıkışı: %1$s</string>
+    <string name="settings_output_none">Hoparlör (kulaklık takılı değil)</string>
+    <string name="settings_output_wired">Kablolu kulaklık</string>
+    <string name="settings_output_usb">USB kulaklık</string>
+    <string name="settings_output_bt">Bluetooth kulaklık</string>
     <string name="recordings_title">Kayıtlarım</string>
     <string name="recordings_empty">Henüz kayıt yok. Bir kitabı aç, “⏺ Kaydet”e bas; sayfanın sesi burada listelensin.</string>
     <string name="recording_meta">Sayfa %1$d  •  %2$s</string>

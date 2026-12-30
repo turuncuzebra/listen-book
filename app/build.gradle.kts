@@ -31,8 +31,8 @@ android {
         applicationId = "com.umay.listenbook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2-kitapdinle"
+        versionCode = 4
+        versionName = "1.3-kitapdinle"
         manifestPlaceholders["admobAppId"] = admobAppId
         buildConfigField("String", "ADMOB_BANNER_ID", "\"$admobBannerId\"")
         buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"$admobInterstitialId\"")

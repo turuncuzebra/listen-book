@@ -368,6 +368,7 @@ class ReaderActivity : AppCompatActivity() {
         val status = when {
             !snap.message.isNullOrBlank() && sameBook -> snap.message
             playing -> getString(R.string.reader_status_playing)
+            sameBook && snap.stopped -> getString(R.string.reader_status_stopped)
             sameBook && snap.pageCount > 0 -> getString(R.string.reader_status_paused)
             else -> getString(R.string.reader_status_idle)
         }

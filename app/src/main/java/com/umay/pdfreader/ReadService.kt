@@ -72,6 +72,7 @@ class ReadService : Service() {
         private const val KEY_LAST_PAGE = "last_page"
         private const val KEY_LAST_CHUNK = "last_chunk"
         private const val KEY_SAVED_AT = "saved_at"
+        private const val KEY_FINISHED_BOOK = "finished_book"
 
         fun command(context: Context, action: String, bookId: String? = null, page: Int = -1, chunk: Int = -1) {
             val intent = Intent(context, ReadService::class.java).setAction(action)
@@ -138,6 +139,7 @@ class ReadService : Service() {
     private var upcomingPageChunks: List<String> = emptyList()
     private var upcomingPageIndex: Int = -1
     private var upcomingLoading = false
+    private var resumeAtEnd = false
     private var preparePending = 0
     private var prepareWait = 0
     private var generation = 0
@@ -350,14 +352,26 @@ class ReadService : Service() {
         pageCount = book.pageCount.coerceAtLeast(1)
         currentPage = page.coerceIn(0, pageCount - 1)
         // -1: aynı kitap/sayfada kaldığı cümleden devam et. 0: sayfanın başından başla.
+        // Kitap bitmişse -1 yerine baştan başlat.
         var start = startChunk
-        if (start < 0) {
-            val p = getSharedPreferences(PREFS, MODE_PRIVATE)
-            start = if (p.getString(KEY_LAST_BOOK, null) == id && p.getInt(KEY_LAST_PAGE, -1) == currentPage) {
-                p.getInt(KEY_LAST_CHUNK, 0)
+        var atEnd = false
+        val posPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (posPrefs.getString(KEY_FINISHED_BOOK, null) == id) {
+            currentPage = 0
+            start = 0
+        } else if (start < 0) {
+            if (posPrefs.getString(KEY_LAST_BOOK, null) == id && posPrefs.getInt(KEY_LAST_PAGE, -1) == currentPage) {
+                start = posPrefs.getInt(KEY_LAST_CHUNK, 0)
+                // Son sayfanın son cümlesinden devam isteniyorsa kitap bitmiş olabilir;
+                // sayfa yüklenince kontrol edilir ve gerekirse baştan başlatılır.
+                atEnd = currentPage == pageCount - 1
             } else {
-                0
+                start = 0
             }
+        }
+        resumeAtEnd = atEnd
+        if (posPrefs.getString(KEY_FINISHED_BOOK, null) == id) {
+            posPrefs.edit().remove(KEY_FINISHED_BOOK).apply()
         }
         chunkIndex = start.coerceAtLeast(0)
         chunks = emptyList()
@@ -409,6 +423,8 @@ class ReadService : Service() {
         }
         if (playing) return
         val book = store.find(id) ?: return
+        resumeAtEnd = false
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_FINISHED_BOOK).apply()
         pageCount = book.pageCount.coerceAtLeast(1)
         if (currentPage !in 0 until pageCount) currentPage = 0
         playing = true
@@ -465,7 +481,7 @@ class ReadService : Service() {
         abandonAudioFocus()
         runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         foregroundStarted = false
-        ReadState.update { ReadState.Snap(bookId = it.bookId, page = it.page, pageCount = it.pageCount, playing = false) }
+        ReadState.update { ReadState.Snap(bookId = it.bookId, page = it.page, pageCount = it.pageCount, playing = false, stopped = true) }
         ListenWidgetProvider.refreshAll(this)
         stopSelf()
     }
@@ -486,6 +502,8 @@ class ReadService : Service() {
         tts?.stop()
         currentPage = target
         chunkIndex = 0
+        resumeAtEnd = false
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_FINISHED_BOOK).apply()
         chunks = emptyList()
         currentChunkText = ""
         upcomingPageChunks = emptyList()
@@ -556,6 +574,18 @@ class ReadService : Service() {
                 upcomingPageIndex = -1
                 upcomingLoading = false
                 val start = chunkIndex.coerceIn(0, list.size - 1)
+                if (resumeAtEnd) {
+                    resumeAtEnd = false
+                    if (page == pageCount - 1 && start >= list.size - 1) {
+                        currentPage = 0
+                        chunkIndex = 0
+                        chunks = emptyList()
+                        store.updateProgress(bookId!!, 0, pageCount)
+                        publish(null)
+                        loadCurrentPage()
+                        return@post
+                    }
+                }
                 emitMessage("")
                 speakChunk(start)
             }
@@ -653,6 +683,12 @@ class ReadService : Service() {
         }
         currentChunkText = ""
         pauseInternal()
+        if (id != null) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString(KEY_FINISHED_BOOK, id)
+                .putInt(KEY_LAST_CHUNK, 0)
+                .apply()
+        }
         emitMessage(getString(R.string.reader_book_finished))
         ReadState.update { it.copy(message = getString(R.string.reader_book_finished)) }
     }

@@ -5,7 +5,7 @@ sayfaları gezersin ve **sesli okutursun**. Türkçe, çevrimdışı kullanılab
 
 - Paket adı: `com.umay.listenbook` (Play ve GitHub repo adı değişmedi)
 - Dil: Kotlin (Android, ViewBinding), minSdk 26, targetSdk 36
-- Sürüm: 1.2 (`versionCode 3`)
+- Sürüm: 1.3 (`versionCode 4`)
 - Eski UMAY PDF Okuyucu (`com.umay.pdfreader`) ile aynı anda kurulabilir; ayrı uygulamadır.
 
 ## Özellikler
@@ -79,8 +79,8 @@ JAVA_HOME=... ./gradlew assembleDebug
 ```
 
 İmza: `app/keystore.properties` ve `app/GUNCELLEME_ANAHTARLARI/umay-release.jks`
-(depoya eklenmez). Çıktılar `cikti/` klasöründe: `Kitap-Dinle-1.2.apk`,
-`Kitap-Dinle-1.2.aab`.
+(depoya eklenmez). Çıktılar `cikti/` klasöründe: `Kitap-Dinle-1.3.apk`,
+`Kitap-Dinle-1.3.aab`.
 
 ## Proje yapısı
 

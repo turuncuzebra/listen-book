@@ -8,6 +8,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
+import android.graphics.Typeface
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -23,6 +29,8 @@ import com.umay.pdfreader.ads.BannerAd
 import com.umay.pdfreader.data.Annotations
 import com.umay.pdfreader.data.Book
 import com.umay.pdfreader.data.BookText
+import com.umay.pdfreader.data.GeminiClient
+import com.umay.pdfreader.data.ReadingStats
 import com.umay.pdfreader.data.LibraryStore
 import com.umay.pdfreader.data.ReadingPrefs
 import com.umay.pdfreader.databinding.ActivityReaderBinding
@@ -65,6 +73,29 @@ class ReaderActivity : AppCompatActivity() {
 
     private val pdfExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    // Okuma sayacı + kelime vurgulama
+    private var liveMs = 0L
+    private var lastTickAt = 0L
+    private var karaokeKey = ""
+    private var chunkStartAt = 0L
+
+    private val playTicker = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            val snap = ReadState.snap
+            val playing = snap.bookId == bookId && snap.playing
+            val now = System.currentTimeMillis()
+            if (playing) {
+                if (lastTickAt > 0L) liveMs += (now - lastTickAt).coerceAtMost(1000L)
+                lastTickAt = now
+            } else {
+                lastTickAt = 0L
+            }
+            updateKaraokeAndTimer(snap, playing)
+            mainHandler.postDelayed(this, 200L)
+        }
+    }
 
     @Volatile
     private var renderer: PdfRenderer? = null
@@ -121,6 +152,7 @@ class ReaderActivity : AppCompatActivity() {
         setupControls()
         applyTheme(ThemeManager.theme(this))
         updateSpeedLabel()
+        mainHandler.postDelayed(playTicker, 200L)
 
         val file = File(store.booksDir, found.fileName)
         if (!file.exists()) {
@@ -155,10 +187,13 @@ class ReaderActivity : AppCompatActivity() {
         banner.refresh()
         mainHandler.removeCallbacks(adTicker)
         mainHandler.postDelayed(adTicker, AD_CHECK_MS)
+        mainHandler.removeCallbacks(playTicker)
+        mainHandler.postDelayed(playTicker, 200L)
     }
 
     override fun onPause() {
         mainHandler.removeCallbacks(adTicker)
+        mainHandler.removeCallbacks(playTicker)
         ReadState.removeListener(stateListener)
         super.onPause()
     }
@@ -202,6 +237,8 @@ class ReaderActivity : AppCompatActivity() {
             Color.parseColor("#B23A00"), 18f * density, t.accent, (1.5f * density).toInt()
         )
         binding.tvReadChunk.setTextColor(Color.WHITE)
+        binding.eqView.setAccent(t.accent)
+        binding.tvTimer.setTextColor(t.accent)
         binding.btnPlay.background = Ui.rounded(t.accent, 1000f, null, 0)
         binding.btnPlay.setTextColor(t.onAccent)
         binding.btnStop.background = Ui.rounded(t.surfaceSoft, 1000f, t.line, (1 * density).toInt())
@@ -713,6 +750,8 @@ class ReaderActivity : AppCompatActivity() {
         items.add(getString(R.string.menu_bookmarks_notes, Annotations.all(this, bookId).size) to { showBookmarksDialog() })
         items.add(getString(R.string.menu_share_page) to { sharePage() })
         items.add(getString(R.string.menu_record_pages) to { showRecordDialog() })
+        items.add(getString(R.string.menu_ai_page) to { runAiSummary(false) })
+        items.add(getString(R.string.menu_ai_book) to { runAiSummary(true) })
         if (isTextBook) {
             items.add(getString(R.string.menu_font_bigger) to { changeFont(0.12f) })
             items.add(getString(R.string.menu_font_smaller) to { changeFont(-0.12f) })
@@ -722,6 +761,56 @@ class ReaderActivity : AppCompatActivity() {
             .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    // ── Yapay zekâ özeti (Gemini) ────────────────────────────
+    private fun runAiSummary(wholeBook: Boolean) {
+        val b = book ?: return
+        Toast.makeText(this, R.string.ai_working, Toast.LENGTH_SHORT).show()
+        val pageNo = currentPage
+        Thread {
+            try {
+                val key = ReadingPrefs.geminiKey(applicationContext)
+                val source: String
+                val prompt: String
+                if (wholeBook) {
+                    val sb = StringBuilder()
+                    val limit = minOf(pageCount.coerceAtLeast(1), 12)
+                    for (i in 0 until limit) {
+                        val t = runCatching { BookText.pageText(store, b, i) }.getOrDefault("")
+                        if (t.isNotBlank()) sb.append("\n[Sayfa ${i + 1}]\n").append(t)
+                    }
+                    source = sb.toString()
+                    if (source.isBlank()) throw IllegalStateException("Kitapta okunabilir metin bulunamadı")
+                    prompt = GeminiClient.bookSummaryPrompt(b.title, source)
+                } else {
+                    source = runCatching { BookText.pageText(store, b, pageNo) }.getOrDefault("")
+                    if (source.isBlank()) throw IllegalStateException("Bu sayfada okunabilir metin yok (taranmış sayfa olabilir)")
+                    prompt = GeminiClient.pageSummaryPrompt(b.title, pageNo, source)
+                }
+                val out = GeminiClient.ask(key, prompt)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    AlertDialog.Builder(this)
+                        .setTitle(
+                            if (wholeBook) getString(R.string.ai_title_book)
+                            else getString(R.string.ai_title_page, pageNo + 1)
+                        )
+                        .setMessage(out)
+                        .setPositiveButton(R.string.ok, null)
+                        .show()
+                }
+            } catch (t: Throwable) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    Toast.makeText(
+                        this,
+                        getString(R.string.ai_error, t.message ?: "bilinmeyen hata"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }.start()
     }
 
     private fun changeFont(delta: Float) {
@@ -750,7 +839,7 @@ class ReaderActivity : AppCompatActivity() {
 
         val chunk = if (sameBook) snap.chunkText.trim() else ""
         binding.tvReadChunk.isVisible = chunk.isNotEmpty()
-        if (chunk.isNotEmpty()) binding.tvReadChunk.text = chunk
+        if (sameBook && chunk.isNotEmpty()) karaokeKey = "" // yeni cümlede vurgu baştan başlasın
 
         val remainingMs = snap.sleepUntil - System.currentTimeMillis()
         if (snap.sleepUntil > 0L && remainingMs > 0L) {
@@ -759,6 +848,68 @@ class ReaderActivity : AppCompatActivity() {
         } else {
             binding.tvSleep.text = getString(R.string.sleep_btn)
         }
+    }
+
+    private fun updateKaraokeAndTimer(snap: ReadState.Snap, playing: Boolean) {
+        val sameBook = snap.bookId == bookId
+        val chunk = if (sameBook) snap.chunkText.trim() else ""
+        val now = System.currentTimeMillis()
+
+        binding.eqRow.isVisible = sameBook && (snap.pageCount > 0 || liveMs > 0L)
+        binding.eqView.setSpeaking(playing)
+        binding.eqView.setSpeechProgress(if (playing) ((now - chunkStartAt) % 4000L) / 4000f else 0f)
+
+        binding.tvReadChunk.isVisible = chunk.isNotEmpty()
+        if (chunk.isNotEmpty()) {
+            val key = "${snap.chunkIndex}|$chunk"
+            if (key != karaokeKey) {
+                karaokeKey = key
+                chunkStartAt = now
+            }
+            val rate = TtsManager.rate(this).coerceAtLeast(0.5f)
+            val estMs = (chunk.length * 62.0 / rate).coerceIn(700.0, 45000.0).toLong()
+            val frac = if (playing) ((now - chunkStartAt).toDouble() / estMs).coerceIn(0.0, 1.0) else 0.0
+            val sp = SpannableString(chunk)
+            var wordIndex = 0
+            var i = 0
+            val n = chunk.length
+            while (i < n) {
+                while (i < n && chunk[i].isWhitespace()) i++
+                val start = i
+                while (i < n && !chunk[i].isWhitespace()) i++
+                val end = i
+                if (end > start) {
+                    val totalWords = chunk.split(Regex("\\s+")).size
+                    val active = (frac * totalWords).toInt().coerceIn(0, totalWords - 1)
+                    if (wordIndex == active && playing) {
+                        sp.setSpan(ForegroundColorSpan(Color.YELLOW), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sp.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sp.setSpan(BackgroundColorSpan(0x55FFFFFF), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    } else if (wordIndex < active) {
+                        sp.setSpan(ForegroundColorSpan(Color.parseColor("#FFE0B2")), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                    wordIndex++
+                }
+            }
+            binding.tvReadChunk.text = sp
+        }
+
+        // Sayaç: toplam dinlenen / bu oturumda canlı
+        val totalSec = ReadingStats.bookSeconds(this, bookId)
+        val liveSec = liveMs / 1000L
+        binding.tvTimer.text = getString(
+            R.string.timer_format,
+            formatTotal(totalSec),
+            formatLive(liveSec)
+        )
+    }
+
+    private fun formatTotal(sec: Long): String = "${sec / 60}dk"
+
+    private fun formatLive(sec: Long): String {
+        val m = sec / 60
+        val s = sec % 60
+        return if (m > 0) "${m}dk ${s}sn" else "${s}sn"
     }
 
     private fun onPlayPauseTap() {
@@ -844,6 +995,7 @@ class ReaderActivity : AppCompatActivity() {
     override fun onDestroy() {
         generation++
         mainHandler.removeCallbacks(adTicker)
+        mainHandler.removeCallbacks(playTicker)
         banner.destroy()
         runOnPdf {
             runCatching { renderer?.close() }

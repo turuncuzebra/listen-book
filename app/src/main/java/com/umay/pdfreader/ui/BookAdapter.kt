@@ -49,9 +49,18 @@ class BookAdapter(
             val density = context.resources.displayMetrics.density
             val pages = book.pageCount.coerceAtLeast(1)
 
+            // Kitap kapağı + adı + yazarı tek kart bloğu gibi görünsün.
+            b.root.background = Ui.rounded(theme.surfaceSoft, 14f * density, theme.line, (1f * density).toInt())
             b.bookTitle.text = book.title
             b.bookTitle.setTextColor(theme.text)
             b.bookMeta.setTextColor(theme.dim)
+            b.tvAuthor.setTextColor(theme.accent)
+            if (book.author.isNotBlank()) {
+                b.tvAuthor.text = book.author
+                b.tvAuthor.visibility = View.VISIBLE
+            } else {
+                b.tvAuthor.visibility = View.GONE
+            }
             b.bookMeta.text = if (book.currentPage > 0) {
                 val shownPage = (book.currentPage + 1).coerceAtMost(pages)
                 context.getString(R.string.page_progress, shownPage, pages)

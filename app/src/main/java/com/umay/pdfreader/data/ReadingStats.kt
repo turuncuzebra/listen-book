@@ -17,6 +17,22 @@ object ReadingStats {
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    private const val KEY_BOOK = "book_sec"
+
+    @Synchronized
+    fun addBookListening(context: Context, bookId: String, seconds: Long) {
+        if (seconds <= 0 || bookId.isBlank()) return
+        val p = prefs(context)
+        val o = try { JSONObject(p.getString(KEY_BOOK, "{}") ?: "{}") } catch (_: Throwable) { JSONObject() }
+        o.put(bookId, o.optLong(bookId, 0L) + seconds)
+        p.edit().putString(KEY_BOOK, o.toString()).apply()
+    }
+
+    fun bookSeconds(context: Context, bookId: String): Long {
+        val raw = prefs(context).getString(KEY_BOOK, "{}") ?: "{}"
+        return try { JSONObject(raw).optLong(bookId, 0L) } catch (_: Throwable) { 0L }
+    }
+
     private fun dayKey(offsetDays: Int = 0): String {
         val cal = Calendar.getInstance()
         cal.add(Calendar.DAY_OF_YEAR, offsetDays)
@@ -80,6 +96,8 @@ object ReadingPrefs {
     private const val KEY_SKIP_ARABIC = "skip_arabic"
     private const val KEY_AUTONEXT = "auto_next"
     private const val KEY_FONT_SCALE = "font_scale"
+    private const val KEY_LANG = "book_lang"
+    private const val KEY_GEMINI = "gemini_key"
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -98,4 +116,20 @@ object ReadingPrefs {
 
     fun setFontScale(context: Context, value: Float) =
         prefs(context).edit().putFloat(KEY_FONT_SCALE, value.coerceIn(0.8f, 1.8f)).apply()
+
+    /** Okunacak kitabın dili: "auto" veya dil kodu (tr, en, ar, ru, zh, ja, es, fr, de, pt). */
+    fun bookLanguage(context: Context): String = prefs(context).getString(KEY_LANG, "tr") ?: "tr"
+
+    fun setBookLanguage(context: Context, code: String) =
+        prefs(context).edit().putString(KEY_LANG, code).apply()
+
+    /** Kullanıcının Gemini API anahtarı (AI özet için). */
+    fun geminiKey(context: Context): String {
+        val saved = prefs(context).getString(KEY_GEMINI, "") ?: ""
+        return saved.ifBlank { com.umay.pdfreader.BuildConfig.GEMINI_KEY }
+    }
+
+    fun saveGeminiKey(context: Context, key: String) =
+        prefs(context).edit().putString(KEY_GEMINI, key.trim()).apply()
+
 }

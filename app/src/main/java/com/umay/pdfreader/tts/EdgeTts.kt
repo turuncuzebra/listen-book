@@ -37,6 +37,63 @@ object EdgeTts {
     const val VOICE_AR_MALE = "ar-SA-HamedNeural"
     const val VOICE_AR_FEMALE = "ar-SA-ZariyahNeural"
 
+    /** En çok kullanılan 10 dil: kod → (kadın ses, erkek ses). */
+    val LANG_VOICES: Map<String, Pair<String, String>> = mapOf(
+        "tr" to ("tr-TR-EmelNeural" to "tr-TR-AhmetNeural"),
+        "en" to ("en-US-AvaNeural" to "en-US-AndrewNeural"),
+        "ar" to ("ar-SA-ZariyahNeural" to "ar-SA-HamedNeural"),
+        "ru" to ("ru-RU-SvetlanaNeural" to "ru-RU-DmitryNeural"),
+        "zh" to ("zh-CN-XiaoxiaoNeural" to "zh-CN-YunxiNeural"),
+        "ja" to ("ja-JP-NanamiNeural" to "ja-JP-KeitaNeural"),
+        "es" to ("es-ES-ElviraNeural" to "es-ES-AlvaroNeural"),
+        "fr" to ("fr-FR-DeniseNeural" to "fr-FR-HenriNeural"),
+        "de" to ("de-DE-KatjaNeural" to "de-DE-ConradNeural"),
+        "pt" to ("pt-BR-FranciscaNeural" to "pt-BR-AntonioNeural")
+    )
+
+    /** Metnin yazı sistemine göre dili tahmin eder; tercih "auto" değilse onu kullanır. */
+    fun detectLanguage(text: String, pref: String): String {
+        if (pref.isNotBlank() && pref != "auto") return pref
+        var arabic = 0; var cyr = 0; var han = 0; var kana = 0; var hangul = 0; var latin = 0; var trChars = 0
+        for (ch in text) {
+            if (!ch.isLetter()) continue
+            val c = ch.code
+            when {
+                c in 0x0600..0x06FF || c in 0x0750..0x077F || c in 0xFB50..0xFEFF -> arabic++
+                c in 0x0400..0x04FF -> cyr++
+                c in 0x3040..0x30FF -> kana++
+                c in 0x4E00..0x9FFF -> han++
+                c in 0xAC00..0xD7AF -> hangul++
+                c in 0x0041..0x007A -> latin++
+            }
+            if (ch in "ğĞışŞİöÖüÜçÇ") trChars++
+        }
+        val letters = arabic + cyr + han + kana + hangul + latin + trChars + 1
+        return when {
+            arabic * 5 > letters -> "ar"
+            cyr * 5 > letters -> "ru"
+            kana * 5 > letters -> "ja"
+            han * 5 > letters -> "zh"
+            hangul * 5 > letters -> "en"
+            pref == "auto" -> if (trChars > 0) "tr" else "en"
+            else -> "tr"
+        }
+    }
+
+    /** Dil kodunu Android Locale'e çevirir (yerleşik TTS için). */
+    fun localeFor(lang: String): Locale = when (lang) {
+        "en" -> Locale("en", "US")
+        "ar" -> Locale("ar", "SA")
+        "ru" -> Locale("ru", "RU")
+        "zh" -> Locale("zh", "CN")
+        "ja" -> Locale("ja", "JP")
+        "es" -> Locale("es", "ES")
+        "fr" -> Locale("fr", "FR")
+        "de" -> Locale("de", "DE")
+        "pt" -> Locale("pt", "BR")
+        else -> Locale("tr", "TR")
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -192,16 +249,21 @@ object EdgeTts {
     private fun randomHex(): String = UUID.randomUUID().toString()
         .replace("-", "").take(32).uppercase(Locale.ROOT)
 
-    /** Seçilen ses moduna ve metne göre ses adı. */
-    fun voiceFor(voiceMode: String, text: String): String {
+    /** Seçilen ses moduna, metne ve kitap diline göre ses adı. */
+    fun voiceFor(voiceMode: String, text: String, prefLang: String = "tr"): String {
         if (arabicRatio(text) >= 0.15) {
             return if (voiceMode == "ar_male" || voiceMode == "male") VOICE_AR_MALE else VOICE_AR_FEMALE
         }
-        return when (voiceMode) {
-            "male" -> VOICE_TR_MALE
-            "multi" -> VOICE_MULTI
-            else -> VOICE_TR_FEMALE
+        // "Doğal / çok dilli" ses: metnin yazı sistemine göre o dilin doğal sesini seçer
+        // (Türkçe metinde Türkçe ses → ı, ö, ü, ş, ç, ğ doğru okunur).
+        if (voiceMode == "multi") {
+            val multiLang = detectLanguage(text, if (prefLang == "auto") "auto" else "auto")
+            val pair = LANG_VOICES[multiLang] ?: LANG_VOICES.getValue("tr")
+            return pair.first
         }
+        val lang = detectLanguage(text, prefLang)
+        val pair = LANG_VOICES[lang] ?: LANG_VOICES.getValue("tr")
+        return if (voiceMode == "male" || voiceMode == "ar_male") pair.second else pair.first
     }
 
     /** Arapça ağırlıklı satırları (ayet metinleri) atar; Türkçe meal satırları kalır. */

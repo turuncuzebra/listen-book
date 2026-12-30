@@ -7,6 +7,9 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
+import android.text.Editable
+import android.text.TextWatcher
+import android.widget.EditText
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -34,6 +37,7 @@ import com.umay.pdfreader.data.TextPages
 import com.umay.pdfreader.databinding.ActivityMainBinding
 import com.umay.pdfreader.tts.ReadState
 import com.umay.pdfreader.ui.BookAdapter
+import com.umay.pdfreader.ui.GlowBorderDrawable
 import com.umay.pdfreader.ui.ThemeManager
 import com.umay.pdfreader.ui.Ui
 import com.umay.pdfreader.ui.UiTheme
@@ -53,6 +57,8 @@ class MainActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var importing = false
     private var filterFavorites = false
+    private var sortMode = 0 // 0: eklenme/elle sıra, 1: A→Z, 2: yazara göre
+    private var searchQuery = ""
     private var lastThemeSig = ""
     private var lastStateKey = ""
 
@@ -127,6 +133,18 @@ class MainActivity : AppCompatActivity() {
         binding.continueCard.setOnClickListener {
             store.lastRead()?.let { showResumeDialog(it) }
         }
+        binding.etSearch.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                searchQuery = s?.toString()?.trim() ?: ""
+                refreshUi()
+            }
+        })
+        binding.chipSort.setOnClickListener {
+            sortMode = (sortMode + 1) % 3
+            refreshUi()
+        }
 
         adapter = BookAdapter(
             store = store,
@@ -197,13 +215,24 @@ class MainActivity : AppCompatActivity() {
         binding.btnAdd.background = Ui.rounded(t.accent, 1000f, null, 0)
         binding.btnAdd.setTextColor(t.onAccent)
 
+        // "Okumaya devam et" kartı sıcak/eflatun tonlarda; raf kartı mavi tonlarda (fonlar farklı).
+        val heroTones = if (t.dark) {
+            intArrayOf(Color.parseColor("#2A2138"), Color.parseColor("#17121F"))
+        } else {
+            intArrayOf(Color.parseColor("#EFE7FB"), Color.parseColor("#FBF8FF"))
+        }
         binding.continueCard.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            intArrayOf(t.surfaceSoft, t.surface)
+            heroTones
         ).apply {
             cornerRadius = 24f * density
             setStroke((1.2f * density).toInt(), t.accent)
         }
+        val glowLine = Color.argb(150, Color.red(t.accent), Color.green(t.accent), Color.blue(t.accent))
+        binding.continueCard.foreground = GlowBorderDrawable(t.accent, glowLine).apply { scale = density }
+        binding.shelfFrame.foreground = GlowBorderDrawable(t.accent, glowLine).apply { scale = density }
+        binding.etSearch.background = Ui.rounded(t.surfaceSoft, 1000f, t.line, (1 * density).toInt())
+        binding.etSearch.setTextColor(t.text)
         binding.heroCoverWrap.background = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(t.surfaceSoft, t.line)
@@ -288,6 +317,9 @@ class MainActivity : AppCompatActivity() {
         val fav = selected(filterFavorites)
         binding.chipFav.background = fav.first
         binding.chipFav.setTextColor(fav.second)
+        val sortChip = selected(sortMode != 0)
+        binding.chipSort.background = sortChip.first
+        binding.chipSort.setTextColor(sortChip.second)
     }
 
     // ── Kitaplık ─────────────────────────────────────────────
@@ -306,7 +338,30 @@ class MainActivity : AppCompatActivity() {
         binding.emptyState.isVisible = books.isEmpty()
         binding.shelfSection.isVisible = books.isNotEmpty()
 
-        val visible = if (filterFavorites) books.filter { it.favorite } else books
+        val query = searchQuery.lowercase(java.util.Locale.forLanguageTag("tr-TR"))
+        var visible = if (filterFavorites) books.filter { it.favorite } else books
+        if (query.isNotEmpty()) {
+            visible = visible.filter {
+                it.title.lowercase(java.util.Locale.forLanguageTag("tr-TR")).contains(query) ||
+                    it.author.lowercase(java.util.Locale.forLanguageTag("tr-TR")).contains(query)
+            }
+        }
+        visible = when (sortMode) {
+            1 -> visible.sortedBy { it.title.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
+            2 -> visible.sortedWith(
+                compareBy<Book> { it.author.ifBlank { "zzzz" }.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
+                    .thenBy { it.title.lowercase(java.util.Locale.forLanguageTag("tr-TR")) }
+            )
+            else -> visible
+        }
+        binding.chipSort.text = getString(
+            when (sortMode) {
+                1 -> R.string.sort_title
+                2 -> R.string.sort_author
+                else -> R.string.sort_added
+            }
+        )
+        updateChips(t)
         binding.shelfCount.text = getString(R.string.book_count, visible.size)
         binding.emptyShelf.isVisible = books.isNotEmpty() && visible.isEmpty()
         binding.shelfFrame.isVisible = visible.isNotEmpty()
@@ -467,6 +522,7 @@ class MainActivity : AppCompatActivity() {
                     importing = false
                     setAddEnabled(true)
                     store.add(book)
+                    runCatching { ReadService.prepare(this, book.id, 0) }
                     refreshUi()
                     ListenWidgetProvider.refreshAll(this)
                     Toast.makeText(this, R.string.pdf_added, Toast.LENGTH_SHORT).show()
@@ -520,6 +576,7 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.move_left),
             getString(R.string.move_right),
             getString(R.string.start_over),
+            getString(R.string.menu_edit_author),
             getString(R.string.remove_title)
         )
         AlertDialog.Builder(this)
@@ -551,9 +608,34 @@ class MainActivity : AppCompatActivity() {
                         refreshUi()
                         openBook(fresh, 0)
                     }
-                    6 -> confirmRemove(fresh)
+                    6 -> editAuthorDialog(fresh)
+                    7 -> confirmRemove(fresh)
                 }
             }
+            .show()
+    }
+
+    private fun editAuthorDialog(book: Book) {
+        val density = resources.displayMetrics.density
+        val input = EditText(this).apply {
+            hint = getString(R.string.author_hint)
+            setText(book.author)
+            setSingleLine(true)
+            setPadding((12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
+        }
+        val wrap = android.widget.FrameLayout(this).apply {
+            val pad = (16 * density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(book.title)
+            .setView(wrap)
+            .setPositiveButton(R.string.note_save) { _, _ ->
+                store.setAuthor(book.id, input.text.toString())
+                refreshUi()
+            }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 

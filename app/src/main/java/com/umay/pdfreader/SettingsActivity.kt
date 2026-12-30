@@ -30,6 +30,14 @@ import com.umay.pdfreader.ui.ThemeManager
 import com.umay.pdfreader.ui.Ui
 import com.umay.pdfreader.ui.UiTheme
 import android.media.AudioDeviceInfo
+import android.media.MediaPlayer
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import com.umay.pdfreader.tts.EdgeTts
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
@@ -40,6 +48,13 @@ class SettingsActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var testTts: TextToSpeech? = null
     private var testReady = false
+    private var testPlayer: MediaPlayer? = null
+    private val testScope = CoroutineScope(Dispatchers.IO)
+    private val LANGUAGES = listOf(
+        "auto" to "Otomatik", "tr" to "Türkçe", "en" to "English", "ar" to "العربية",
+        "ru" to "Русский", "zh" to "中文", "ja" to "日本語", "es" to "Español",
+        "fr" to "Français", "de" to "Deutsch", "pt" to "Português"
+    )
 
     private val adTicker = object : Runnable {
         override fun run() {
@@ -86,6 +101,36 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.btnRewardSettings.setOnClickListener { onRewardTap() }
         binding.btnTestVoice.setOnClickListener { testVoice() }
+        binding.btnEqToggle.setOnClickListener {
+            val on = !TtsManager.eqEnabled(this)
+            pushEq(on, TtsManager.eqLow(this), TtsManager.eqMid(this), TtsManager.eqHigh(this))
+            refreshSelections()
+        }
+        val eqListener = object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val on = TtsManager.eqEnabled(this@SettingsActivity)
+                pushEq(
+                    on,
+                    (binding.sbEqLow.progress - 100).toFloat(),
+                    (binding.sbEqMid.progress - 100).toFloat(),
+                    (binding.sbEqHigh.progress - 100).toFloat()
+                )
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        }
+        binding.sbEqLow.setOnSeekBarChangeListener(eqListener)
+        binding.sbEqMid.setOnSeekBarChangeListener(eqListener)
+        binding.sbEqHigh.setOnSeekBarChangeListener(eqListener)
+        binding.sbEqLow.progress = (TtsManager.eqLow(this) + 100).toInt()
+        binding.sbEqMid.progress = (TtsManager.eqMid(this) + 100).toInt()
+        binding.sbEqHigh.progress = (TtsManager.eqHigh(this) + 100).toInt()
+        binding.etGemini.setText(ReadingPrefs.geminiKey(this))
+        binding.btnSaveGemini.setOnClickListener {
+            ReadingPrefs.saveGeminiKey(this, binding.etGemini.text.toString())
+            Toast.makeText(this, R.string.ai_saved, Toast.LENGTH_SHORT).show()
+        }
         binding.btnSkipArabic.setOnClickListener {
             ReadingPrefs.setSkipArabic(this, !ReadingPrefs.skipArabic(this))
             refreshSelections()
@@ -156,9 +201,42 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnBack.setTextColor(t.text)
         binding.tvSettingsTitle.setTextColor(t.text)
 
-        val cards = listOf(binding.cardAppearance, binding.cardReading, binding.cardExtras, binding.cardRecordings, binding.cardAds)
-        for (card in cards) {
-            card.background = Ui.rounded(t.surface, 20f * density, t.line, (1 * density).toInt())
+        // Her ayar kartının iç fonu farklı tonda, hepsinde ince çerçeve çizgisi var.
+        fun blend(base: Int, over: Int, f: Float): Int {
+            val r = (Color.red(base) * (1 - f) + Color.red(over) * f).toInt()
+            val g = (Color.green(base) * (1 - f) + Color.green(over) * f).toInt()
+            val b = (Color.blue(base) * (1 - f) + Color.blue(over) * f).toInt()
+            return Color.rgb(r.coerceIn(0, 255), g.coerceIn(0, 255), b.coerceIn(0, 255))
+        }
+        val tones = listOf(
+            binding.cardAppearance to t.surface,
+            binding.cardReading to blend(t.surface, t.accent, 0.10f),
+            binding.cardLanguage to blend(t.surface, Color.parseColor("#3B82F6"), 0.13f),
+            binding.cardEq to blend(t.surface, Color.parseColor("#8B5CF6"), 0.15f),
+            binding.cardAi to blend(t.surface, Color.parseColor("#10B981"), 0.13f),
+            binding.cardExtras to blend(t.surface, Color.parseColor("#14B8A6"), 0.09f),
+            binding.cardRecordings to blend(t.surface, Color.parseColor("#F59E0B"), 0.11f),
+            binding.cardAds to blend(t.surface, Color.parseColor("#EF4444"), 0.08f)
+        )
+        for ((card, tone) in tones) {
+            card.background = Ui.rounded(tone, 20f * density, blend(t.line, t.accent, 0.35f), (1.2f * density).toInt())
+        }
+        buildLanguageChips(t)
+        binding.tvAbout.text = getString(R.string.settings_about, BuildConfig.VERSION_NAME.substringBefore("-"))
+        binding.labelLanguage.setTextColor(t.accent)
+        binding.labelEq.setTextColor(t.accent)
+        binding.labelAi.setTextColor(t.accent)
+        for (v in listOf(binding.tvAbout, binding.tvAiHint, binding.tvEqLowLabel, binding.tvEqMidLabel, binding.tvEqHighLabel)) {
+            v.setTextColor(t.dim)
+        }
+        binding.etGemini.setTextColor(t.text)
+        binding.etGemini.background = Ui.rounded(t.surfaceSoft, 12f * density, t.line, (1 * density).toInt())
+        binding.btnSaveGemini.background = Ui.rounded(t.accent, 1000f)
+        binding.btnSaveGemini.setTextColor(t.onAccent)
+        binding.btnEqToggle.background = Ui.rounded(t.surfaceSoft, 1000f, t.accent, (1 * density).toInt())
+        for (sb in listOf(binding.sbEqLow, binding.sbEqMid, binding.sbEqHigh)) {
+            runCatching { sb.progressTintList = android.content.res.ColorStateList.valueOf(t.accent) }
+            runCatching { sb.thumbTintList = android.content.res.ColorStateList.valueOf(t.accent) }
         }
         val labels = listOf(
             binding.labelAppearance, binding.labelReading, binding.labelExtras, binding.labelRecordings, binding.labelAds
@@ -269,6 +347,40 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.tvSpeedValue.setTextColor(t.text)
         binding.tvSpeedValue.text = formatSpeed(TtsManager.rate(this))
+        val eqOn = TtsManager.eqEnabled(this)
+        binding.btnEqToggle.text = getString(if (eqOn) R.string.eq_on else R.string.eq_off)
+        binding.btnEqToggle.setTextColor(if (eqOn) t.accent else t.dim)
+        buildLanguageChips(t)
+    }
+
+    private fun buildLanguageChips(t: UiTheme) {
+        val box = binding.langChips
+        box.removeAllViews()
+        val density = resources.displayMetrics.density
+        val current = ReadingPrefs.bookLanguage(this)
+        for ((code, label) in LANGUAGES) {
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 12f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+                setOnClickListener {
+                    ReadingPrefs.setBookLanguage(this@SettingsActivity, code)
+                    refreshSelections()
+                }
+            }
+            styleChip(chip, current == code, t)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.marginEnd = (6 * density).toInt()
+            box.addView(chip, lp)
+        }
+    }
+
+    private fun pushEq(on: Boolean, low: Float, mid: Float, high: Float) {
+        TtsManager.saveEqualizer(this, on, low, mid, high)
+        ReadService.setEqualizer(this, on, low, mid, high)
     }
 
     private fun voiceKey(stored: String): String = when (stored) {
@@ -374,6 +486,52 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun testVoice() {
+        val phrase = getString(R.string.settings_test_phrase)
+        val engine = TtsManager.engine(this)
+        val useEdge = engine == "edge" || engine == "auto"
+        runCatching { testPlayer?.release() }
+        testPlayer = null
+        if (useEdge) {
+            // Seçili ses modu + kitap diliyle Edge sesi üretir ve gerçekten o sesi çalar.
+            Toast.makeText(this, R.string.settings_test_started, Toast.LENGTH_SHORT).show()
+            val app = applicationContext
+            testScope.launch {
+                try {
+                    val mode = TtsManager.voice(app)
+                    val lang = ReadingPrefs.bookLanguage(app)
+                    val voice = EdgeTts.voiceFor(mode, phrase, lang)
+                    val rate = TtsManager.rate(app)
+                    val ratePct = ((rate - 1f) * 100f).toInt().coerceIn(-50, 100)
+                    val out = File(app.cacheDir, "test_voice.mp3")
+                    out.delete()
+                    EdgeTts.synthesize(phrase, voice, ratePct, 1f, out)
+                    mainHandler.post {
+                        if (isFinishing || isDestroyed) return@post
+                        try {
+                            val mp = MediaPlayer()
+                            testPlayer = mp
+                            mp.setDataSource(out.absolutePath)
+                            mp.setOnCompletionListener { runCatching { it.release() }; if (testPlayer === it) testPlayer = null }
+                            mp.prepare()
+                            mp.start()
+                        } catch (_: Throwable) {
+                            Toast.makeText(this@SettingsActivity, R.string.settings_test_failed, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                } catch (_: Throwable) {
+                    mainHandler.post {
+                        if (isFinishing || isDestroyed) return@post
+                        if (TtsManager.engine(app) == "auto") testVoiceBuiltin(phrase)
+                        else Toast.makeText(this@SettingsActivity, R.string.settings_test_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return
+        }
+        testVoiceBuiltin(phrase)
+    }
+
+    private fun testVoiceBuiltin(phrase: String) {
         val tts = testTts
         if (!testReady || tts == null) {
             Toast.makeText(this, R.string.settings_test_failed, Toast.LENGTH_SHORT).show()
@@ -381,18 +539,14 @@ class SettingsActivity : AppCompatActivity() {
         }
         try {
             val voice = TtsManager.voice(this)
-            val arabic = voice.startsWith("ar")
-            val locale = if (arabic) Locale("ar") else Locale("tr", "TR")
+            val lang = if (voice.startsWith("ar")) "ar"
+            else EdgeTts.detectLanguage(phrase, ReadingPrefs.bookLanguage(this))
+            val locale = EdgeTts.localeFor(lang)
             if (tts.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) {
                 tts.language = locale
             }
             tts.setSpeechRate(TtsManager.rate(this))
-            tts.speak(
-                getString(R.string.settings_test_phrase),
-                TextToSpeech.QUEUE_FLUSH,
-                null,
-                "settings_test"
-            )
+            tts.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, "settings_test")
             Toast.makeText(this, R.string.settings_test_started, Toast.LENGTH_SHORT).show()
         } catch (_: Throwable) {
             Toast.makeText(this, R.string.settings_test_failed, Toast.LENGTH_SHORT).show()
@@ -432,6 +586,8 @@ class SettingsActivity : AppCompatActivity() {
     override fun onDestroy() {
         mainHandler.removeCallbacks(adTicker)
         banner.destroy()
+        runCatching { testPlayer?.release() }
+        testPlayer = null
         runCatching { testTts?.shutdown() }
         testTts = null
         super.onDestroy()

@@ -13,13 +13,24 @@ data class Book(
     val addedAt: Long,
     val lastOpenedAt: Long = 0L,
     val sortOrder: Int = 0,
-    val format: String = "pdf"
+    val format: String = "pdf",
+    val author: String = "",
+    val readPages: String = ""
 ) {
+    /** Gerçekten sonuna kadar dinlenen sayfalar (virgülle ayrılmış 0 tabanlı indeksler). */
+    val readPageSet: Set<Int>
+        get() = readPages.split(',').mapNotNull { it.trim().toIntOrNull() }.toSet()
+
+    /** Yüzde, son açılan sayfaya göre değil dinlenen sayfa sayısına göre hesaplanır. */
     val progressPercent: Int
-        get() = when {
-            pageCount <= 0 || currentPage <= 0 -> 0
-            else -> (((currentPage + 1).toDouble() * 100.0) / pageCount.toDouble())
+        get() {
+            val read = readPageSet.size
+            if (pageCount <= 0 || read <= 0) return 0
+            return ((read.toDouble() * 100.0) / pageCount.toDouble())
                 .roundToInt()
                 .coerceIn(1, 100)
         }
+
+    val isFinished: Boolean
+        get() = pageCount > 0 && readPageSet.size >= pageCount
 }

@@ -23,6 +23,9 @@ val admobBannerId = configured("admob.banner", "LISTENBOOK_ADMOB_BANNER", "ca-ap
 val admobInterstitialId = configured("admob.interstitial", "LISTENBOOK_ADMOB_INTERSTITIAL", "ca-app-pub-3940256099942544/1033173712")
 val admobRewardedId = configured("admob.rewarded", "LISTENBOOK_ADMOB_REWARDED", "ca-app-pub-3940256099942544/5224354917")
 
+// Gemini API anahtarı depoya yazılmaz: local.properties (gemini.apiKey) veya LISTENBOOK_GEMINI_KEY.
+val geminiKey = configured("gemini.apiKey", "LISTENBOOK_GEMINI_KEY", "")
+
 android {
     namespace = "com.umay.pdfreader"
     compileSdk = 36
@@ -31,12 +34,13 @@ android {
         applicationId = "com.umay.listenbook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.4-kitapdinle"
+        versionCode = 6
+        versionName = "1.5-kitapdinle"
         manifestPlaceholders["admobAppId"] = admobAppId
         buildConfigField("String", "ADMOB_BANNER_ID", "\"$admobBannerId\"")
         buildConfigField("String", "ADMOB_INTERSTITIAL_ID", "\"$admobInterstitialId\"")
         buildConfigField("String", "ADMOB_REWARDED_ID", "\"$admobRewardedId\"")
+        buildConfigField("String", "GEMINI_KEY", "\"$geminiKey\"")
     }
 
     signingConfigs {

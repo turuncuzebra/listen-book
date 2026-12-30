@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.security.MessageDigest
+import com.umay.pdfreader.data.ReadingPrefs
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -66,6 +67,11 @@ class TtsManager(
     @Volatile var engineMode: String = prefs.getString(KEY_ENGINE, "auto") ?: "auto"
         private set
     @Volatile private var pronRaw: String = prefs.getString(KEY_PRON, "") ?: ""
+    private var equalizer: android.media.audiofx.Equalizer? = null
+    @Volatile private var eqEnabled: Boolean = prefs.getBoolean(KEY_EQ_ON, false)
+    @Volatile private var eqLow: Float = prefs.getFloat(KEY_EQ_LOW, 0f)
+    @Volatile private var eqMid: Float = prefs.getFloat(KEY_EQ_MID, 0f)
+    @Volatile private var eqHigh: Float = prefs.getFloat(KEY_EQ_HIGH, 0f)
 
     init {
         try {
@@ -150,6 +156,61 @@ class TtsManager(
         runCatching { builtin?.setPitch(pitch) }
     }
 
+    /** 3 bantlı gerçek ses ekolayzırı (bas/orta/tiz -100..+100), çalan sese anında uygulanır. */
+    fun setEqualizer(on: Boolean, low: Float, mid: Float, high: Float) {
+        eqEnabled = on
+        eqLow = low.coerceIn(-100f, 100f)
+        eqMid = mid.coerceIn(-100f, 100f)
+        eqHigh = high.coerceIn(-100f, 100f)
+        prefs.edit()
+            .putBoolean(KEY_EQ_ON, eqEnabled)
+            .putFloat(KEY_EQ_LOW, eqLow)
+            .putFloat(KEY_EQ_MID, eqMid)
+            .putFloat(KEY_EQ_HIGH, eqHigh)
+            .apply()
+        player?.let { attachEqualizer(it) }
+    }
+
+    private fun attachEqualizer(mp: MediaPlayer) {
+        releaseEqualizer()
+        if (!eqEnabled) return
+        try {
+            val eq = android.media.audiofx.Equalizer(0, mp.audioSessionId)
+            val minLevel = eq.bandLevelRange[0].toInt()
+            val maxLevel = eq.bandLevelRange[1].toInt()
+            fun setFreq(freqHz: Int, gain: Float) {
+                val target = freqHz.toLong() * 1000L
+                var bestBand = 0.toShort()
+                var bestDelta = Long.MAX_VALUE
+                for (b in 0 until eq.numberOfBands.toInt()) {
+                    val cf = eq.getCenterFreq(b.toShort()).toLong()
+                    val delta = Math.abs(cf - target)
+                    if (delta < bestDelta) {
+                        bestDelta = delta
+                        bestBand = b.toShort()
+                    }
+                }
+                val level = (gain / 100f * maxLevel).toInt().coerceIn(minLevel, maxLevel).toShort()
+                eq.setBandLevel(bestBand, level)
+            }
+            setFreq(100, eqLow)
+            setFreq(1000, eqMid)
+            setFreq(8000, eqHigh)
+            eq.enabled = true
+            equalizer = eq
+        } catch (_: Throwable) {
+            releaseEqualizer()
+        }
+    }
+
+    private fun releaseEqualizer() {
+        try {
+            equalizer?.enabled = false
+            equalizer?.release()
+        } catch (_: Throwable) { }
+        equalizer = null
+    }
+
     fun setVoiceMode(mode: String) {
         if (mode != voiceMode) cancelPrefetch()
         voiceMode = mode
@@ -175,8 +236,9 @@ class TtsManager(
             main.post { if (currentId == utteranceId) onDone(utteranceId) }
             return
         }
+        val lang = ReadingPrefs.bookLanguage(appContext)
         if (edgeAllowed()) {
-            val voice = EdgeTts.voiceFor(voiceMode, clean)
+            val voice = EdgeTts.voiceFor(voiceMode, clean, lang)
             val ratePct = ratePercent(rate)
             val pitchNow = pitch
             val cached = cacheFile(clean, voice, ratePct, pitchNow)
@@ -233,10 +295,15 @@ class TtsManager(
         }
         try {
             val arabic = EdgeTts.arabicRatio(text) >= 0.15
-            val locale = if (arabic) Locale("ar") else Locale("tr", "TR")
+            val prefLang = ReadingPrefs.bookLanguage(appContext)
+            val langCode = if (arabic) "ar" else EdgeTts.detectLanguage(text, prefLang)
+            val locale = EdgeTts.localeFor(langCode)
             if (t.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) {
                 t.language = locale
                 pickSystemVoice(t, locale, arabic)?.let { runCatching { t.voice = it } }
+            } else {
+                val tr = Locale("tr", "TR")
+                if (t.isLanguageAvailable(tr) >= TextToSpeech.LANG_AVAILABLE) t.language = tr
             }
             t.setSpeechRate(rate)
             t.setPitch(pitch)
@@ -297,6 +364,7 @@ class TtsManager(
                     cancelWatchdog()
                     runCatching { failed.release() }
                     player = null
+                    releaseEqualizer()
                     // Bozuk/eksik önbellek dosyası bir daha kullanılmasın.
                     runCatching { file.delete() }
                     if (!stopped && currentId == utteranceId) {
@@ -325,6 +393,7 @@ class TtsManager(
                     return@setOnPreparedListener
                 }
                 try {
+                    attachEqualizer(ready)
                     ready.start()
                     // Zamanlayıcı sesin gerçek süresine göre: uzun cümleler yarıda kesilmez.
                     val duration = ready.duration
@@ -370,6 +439,7 @@ class TtsManager(
     private fun stopInternalPlayer() {
         edgeJob?.cancel()
         edgeJob = null
+        releaseEqualizer()
         val p = player
         player = null
         if (p != null) {
@@ -410,13 +480,14 @@ class TtsManager(
         val wanted = texts.map { applyPron(it.trim()) }.filter { it.isNotEmpty() }.distinct().take(MAX_PREFETCH_ITEMS)
         if (wanted.isEmpty()) return
         val voiceNow = voiceMode
+        val langNow = ReadingPrefs.bookLanguage(appContext)
         val rateNow = rate
         val pitchNow = pitch
         val ratePct = ratePercent(rateNow)
         synchronized(prefetchLock) {
             val fresh = ArrayList<String>()
             for (t in wanted) {
-                val f = cacheFile(t, EdgeTts.voiceFor(voiceNow, t), ratePct, pitchNow)
+                val f = cacheFile(t, EdgeTts.voiceFor(voiceNow, t, langNow), ratePct, pitchNow)
                 if (f.exists() && f.length() > 0L) continue
                 if (t == prefetchActive) continue
                 fresh.add(t)
@@ -424,7 +495,7 @@ class TtsManager(
             prefetchQueue.clear()
             prefetchQueue.addAll(fresh)
             if (prefetchQueue.isNotEmpty() && prefetchJob?.isActive != true) {
-                prefetchJob = scope.launch { runPrefetchLoop(voiceNow, ratePct, pitchNow) }
+                prefetchJob = scope.launch { runPrefetchLoop(voiceNow, langNow, ratePct, pitchNow) }
             }
         }
     }
@@ -445,7 +516,7 @@ class TtsManager(
         }
     }
 
-    private suspend fun runPrefetchLoop(voice: String, ratePct: Int, pitchNow: Float) {
+    private suspend fun runPrefetchLoop(voice: String, lang: String, ratePct: Int, pitchNow: Float) {
         while (true) {
             val text = synchronized(prefetchLock) {
                 if (prefetchQueue.isEmpty() || !edgeAllowed()) {
@@ -459,13 +530,13 @@ class TtsManager(
             }
             if (text.isEmpty()) break
             try {
-                val target = cacheFile(text, EdgeTts.voiceFor(voice, text), ratePct, pitchNow)
+                val target = cacheFile(text, EdgeTts.voiceFor(voice, text, lang), ratePct, pitchNow)
                 if (!(target.exists() && target.length() > 0L)) {
                     val temp = File(cacheDir(), ".tmp_${System.nanoTime()}.mp3")
                     val done = withTimeoutOrNull(SYNTH_TIMEOUT_MS) {
                         EdgeTts.synthesize(
                             text = text,
-                            voice = EdgeTts.voiceFor(voice, text),
+                            voice = EdgeTts.voiceFor(voice, text, lang),
                             ratePct = ratePct,
                             pitchRatio = pitchNow,
                             outFile = temp
@@ -554,6 +625,10 @@ class TtsManager(
         private const val KEY_VOICE = "voice"
         private const val KEY_ENGINE = "engine"
         private const val KEY_PRON = "pron"
+        private const val KEY_EQ_ON = "eq_on"
+        private const val KEY_EQ_LOW = "eq_low"
+        private const val KEY_EQ_MID = "eq_mid"
+        private const val KEY_EQ_HIGH = "eq_high"
         private const val SYNTH_TIMEOUT_MS = 45_000L
         private const val MAX_PREFETCH_ITEMS = 8
         private const val MAX_CACHE_BYTES = 80L * 1024L * 1024L
@@ -593,6 +668,27 @@ class TtsManager(
 
         fun applyPronunciation(context: Context, text: String): String =
             applyPairs(pronunciation(context), text)
+
+        fun saveEqualizer(context: Context, on: Boolean, low: Float, mid: Float, high: Float) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_EQ_ON, on)
+                .putFloat(KEY_EQ_LOW, low.coerceIn(-100f, 100f))
+                .putFloat(KEY_EQ_MID, mid.coerceIn(-100f, 100f))
+                .putFloat(KEY_EQ_HIGH, high.coerceIn(-100f, 100f))
+                .apply()
+        }
+
+        fun eqEnabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_EQ_ON, false)
+
+        fun eqLow(context: Context): Float =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(KEY_EQ_LOW, 0f)
+
+        fun eqMid(context: Context): Float =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(KEY_EQ_MID, 0f)
+
+        fun eqHigh(context: Context): Float =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getFloat(KEY_EQ_HIGH, 0f)
 
         internal fun applyPairs(raw: String, text: String): String {
             if (raw.isBlank() || text.isEmpty()) return text

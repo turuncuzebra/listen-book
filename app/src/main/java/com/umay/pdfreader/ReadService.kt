@@ -59,6 +59,7 @@ class ReadService : Service() {
         const val ACTION_PREPARE = "com.umay.listenbook.action.PREPARE"
         const val ACTION_SET_SLEEP = "com.umay.listenbook.action.SET_SLEEP"
         const val ACTION_FIND_AND_PLAY = "com.umay.listenbook.action.FIND_AND_PLAY"
+        const val ACTION_SET_EQ = "com.umay.listenbook.action.SET_EQ"
 
         const val EXTRA_BOOK_ID = "book_id"
         const val EXTRA_PAGE = "page"
@@ -68,6 +69,10 @@ class ReadService : Service() {
         const val EXTRA_ENGINE = "engine"
         const val EXTRA_MINUTES = "minutes"
         const val EXTRA_QUERY = "query"
+        private const val EXTRA_EQ_ON = "eq_on"
+        private const val EXTRA_EQ_LOW = "eq_low"
+        private const val EXTRA_EQ_MID = "eq_mid"
+        private const val EXTRA_EQ_HIGH = "eq_high"
         private const val EXTRA_ENSURE_FG = "ensure_fg"
 
         private const val PREFETCH_CHUNKS = 4
@@ -128,6 +133,15 @@ class ReadService : Service() {
         }
 
         /** Uyku zamanlayicisi: [minutes] dakika sonra okumayi durdurur (0 = kapat). */
+        fun setEqualizer(context: Context, on: Boolean, low: Float, mid: Float, high: Float) {
+            val intent = Intent(context, ReadService::class.java).setAction(ACTION_SET_EQ)
+            intent.putExtra(EXTRA_EQ_ON, on)
+            intent.putExtra(EXTRA_EQ_LOW, low)
+            intent.putExtra(EXTRA_EQ_MID, mid)
+            intent.putExtra(EXTRA_EQ_HIGH, high)
+            runCatching { context.applicationContext.startService(intent) }
+        }
+
         fun setSleep(context: Context, minutes: Int) {
             val intent = Intent(context, ReadService::class.java).setAction(ACTION_SET_SLEEP)
             intent.putExtra(EXTRA_MINUTES, minutes)
@@ -361,6 +375,15 @@ class ReadService : Service() {
                     stopIfNotPlaying()
                 }
             }
+            ACTION_SET_EQ -> {
+                tts?.setEqualizer(
+                    intent.getBooleanExtra(EXTRA_EQ_ON, false),
+                    intent.getFloatExtra(EXTRA_EQ_LOW, 0f),
+                    intent.getFloatExtra(EXTRA_EQ_MID, 0f),
+                    intent.getFloatExtra(EXTRA_EQ_HIGH, 0f)
+                )
+                stopSelfIfIdle()
+            }
             ACTION_SET_ENGINE -> {
                 tts?.setEngineMode(intent.getStringExtra(EXTRA_ENGINE) ?: "auto")
                 stopSelfIfIdle()
@@ -438,6 +461,9 @@ class ReadService : Service() {
         publish(null)
         scheduleSleepWatch()
         startEngineWait()
+        listenStartMs = System.currentTimeMillis()
+        main.removeCallbacks(playTick)
+        main.postDelayed(playTick, 1000L)
     }
 
     private fun startEngineWait() {
@@ -486,6 +512,9 @@ class ReadService : Service() {
         publish(null)
         scheduleSleepWatch()
         startEngineWait()
+        listenStartMs = System.currentTimeMillis()
+        main.removeCallbacks(playTick)
+        main.postDelayed(playTick, 1000L)
     }
 
     fun pause() {
@@ -716,7 +745,10 @@ class ReadService : Service() {
         val now = System.currentTimeMillis()
         if (start > 0L && now > start) {
             val sec = ((now - start) / 1000L).coerceAtMost(600L)
-            if (sec > 0L) ReadingStats.addListening(this, sec)
+            if (sec > 0L) {
+                ReadingStats.addListening(this, sec)
+                bookId?.let { ReadingStats.addBookListening(this, it, sec) }
+            }
         }
         listenStartMs = now
     }
@@ -724,6 +756,14 @@ class ReadService : Service() {
     private fun scheduleSleepWatch() {
         main.removeCallbacks(sleepCheck)
         if (sleepAtMs > 0L) main.postDelayed(sleepCheck, 15_000L)
+    }
+
+    private val playTick = object : Runnable {
+        override fun run() {
+            if (!playing) return
+            trackListening()
+            main.postDelayed(this, 1000L)
+        }
     }
 
     private val sleepCheck = object : Runnable {
@@ -773,6 +813,7 @@ class ReadService : Service() {
     private fun onPageFinished() {
         val id = bookId ?: return
         ReadingStats.addPage(this)
+        store.markPageRead(id, currentPage)
         if (currentPage + 1 >= pageCount) {
             finishBook()
             return

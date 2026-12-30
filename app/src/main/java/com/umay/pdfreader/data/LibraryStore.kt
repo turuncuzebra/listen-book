@@ -74,11 +74,34 @@ class LibraryStore(context: Context) {
     }
 
     @Synchronized
+    fun markPageRead(id: String, page: Int) {
+        val list = load()
+        val index = list.indexOfFirst { it.id == id }
+        if (index < 0) return
+        val old = list[index]
+        val set = old.readPageSet.toMutableSet()
+        if (set.add(page)) {
+            val str = set.sorted().joinToString(",")
+            list[index] = old.copy(readPages = str)
+            save(list)
+        }
+    }
+
+    @Synchronized
+    fun setAuthor(id: String, author: String) {
+        val list = load()
+        val index = list.indexOfFirst { it.id == id }
+        if (index < 0) return
+        list[index] = list[index].copy(author = author.trim())
+        save(list)
+    }
+
+    @Synchronized
     fun restart(id: String) {
         val list = load()
         val index = list.indexOfFirst { it.id == id }
         if (index < 0) return
-        list[index] = list[index].copy(currentPage = 0)
+        list[index] = list[index].copy(currentPage = 0, readPages = "")
         save(list)
     }
 
@@ -139,7 +162,9 @@ class LibraryStore(context: Context) {
                         addedAt = o.optLong("addedAt", 0L),
                         lastOpenedAt = o.optLong("lastOpenedAt", 0L),
                         sortOrder = o.optInt("sortOrder", i + 1),
-                        format = o.optString("format", if (fileName.endsWith(".txt")) "txt" else "pdf")
+                        format = o.optString("format", if (fileName.endsWith(".txt")) "txt" else "pdf"),
+                        author = o.optString("author", ""),
+                        readPages = o.optString("readPages", "")
                     )
                 )
             }
@@ -165,6 +190,8 @@ class LibraryStore(context: Context) {
                     .put("lastOpenedAt", b.lastOpenedAt)
                     .put("sortOrder", b.sortOrder)
                     .put("format", b.format)
+                    .put("author", b.author)
+                    .put("readPages", b.readPages)
             )
         }
         prefs.edit().putString(KEY_BOOKS, array.toString()).apply()

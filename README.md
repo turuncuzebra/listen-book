@@ -5,7 +5,7 @@ sayfaları gezersin ve **sesli okutursun**. Türkçe, çevrimdışı kullanılab
 
 - Paket adı: `com.umay.listenbook` (Play ve GitHub repo adı değişmedi)
 - Dil: Kotlin (Android, ViewBinding), minSdk 26, targetSdk 36
-- Sürüm: 1.4 (`versionCode 5`)
+- Sürüm: 1.5 (`versionCode 6`)
 - Eski UMAY PDF Okuyucu (`com.umay.pdfreader`) ile aynı anda kurulabilir; ayrı uygulamadır.
 
 ## Özellikler
@@ -73,6 +73,28 @@ sayfaları gezersin ve **sesli okutursun**. Türkçe, çevrimdışı kullanılab
 - Kitaplık, PDF okuma, kayıtlar, yerleşik sesle okuma tamamen çevrimdışı çalışır.
 - İnternet yalnız reklam ve doğal ses için kullanılır.
 
+## 1.5 yenilikleri (30 Aralık 2026)
+
+- **10 dilde okuma**: Ayarlar → Dil / Okuma dili (Otomatik + Türkçe, English, العربية, Русский, 中文, 日本語, Español, Français, Deutsch, Português). Doğal ses o dilin neural sesini, cihaz sesi o dilin Android sesini kullanır. Türkçe metinde ı, ö, ü, ş, ç, ğ doğru okunur (çok dilli ses artık metnin dilini seçer).
+- **Gerçek yüzde**: Yüzde artık son açılan sayfaya göre değil, sonuna kadar dinlenen sayfa sayısına göre hesaplanır (400. sayfaya atlamak yüzdeyi şişirmez).
+- **Kelime vurgulama (karaoke)**: Okunan cümlede söylenen kelimeler açık turuncu, o an okunan kelime sarı + beyaz zeminle vurgulanır.
+- **Okuma sayacı + ekolayzır görseli**: Okuyucuda `toplam / canlı` sayaç (örn. `18dk / 3dk 54sn`), okuma başlayınca işler, duraklatınca durur. Yanında konuşma boyunca hareket eden renkli ekolayzır çubukları.
+- **Ekolayzır**: Ayarlar → Ekolayzır (aç/kapat + Bas/Orta/Tiz). 3 bantlı `android.media.audiofx.Equalizer` ile çalan sese anında uygulanır (UMAY PDF Reader ile aynı yöntem).
+- **Yapay zekâ (Gemini)**: Ayarlar → Gemini API anahtarı (kullanıcının ücretsiz anahtarı varsayılan tanımlı). Okuyucu ⋮ menüsünde **Bu sayfanın özeti (AI)** ve **Kitap özeti (AI)** (model: `gemini-3.5-flash-lite`).
+- **Arama ve sıralama**: Raf üstünde kitap/yazar arama kutusu; Sıra düğmesi Eklenme → A→Z → Yazar. Uzun bas menüsünde **Yazarı düzenle**. Raf kartında yazar adı.
+- **Raf kartı**: Kapak + ad + yazar tek çerçeveli blok gibi görünür.
+- **Parlayan çerçeve**: "Okumaya devam et" ve raf kartında çevrede dönen ışıklı çerçeve; iki kartın fon rengi farklı (eflatun/sıcak vs mavi).
+- **Başlık / buton**: Üst başlık tek kutu "KİTAP DİNLE"; ekle butonu "＋ Dosya ekle".
+- **Ayarlar**: Kartların fon tonları farklı ve çerçeveli; en altta sürüm numarası `BuildConfig.VERSION_NAME`'den gelir (1.5).
+- **"Sesi dene"**: Artık gerçekten seçili motoru, sesi ve dili kullanır (Edge ise ağdan sentezleyip çalar, cihaz sesi ise cihaz TTS'ini seçili dille konuşturur).
+- **Otomatik ön hazırlık**: Dosya eklenince ilk sayfa arka planda sese hazırlanır; dinlenen sayfalar önbellekten (`cache/tts`) tekrar kullanılır.
+- **Logo**: 10 konsept arasından öneri **04 BOOKLIGHT** (kitap + ampul, turuncu vurgu); uygulama ikonu henüz değiştirilmedi.
+
+### Henüz yapılmayanlar (1.6 adayları)
+- Arayüz metinlerinin 10 dile çevrilmesi (şimdilik dil seçimi okuma sesini/locale'i belirler; arayüz metinleri Türkçe).
+- Formül/kod/tablo/grafik içeren sayfalar için özel okuma iyileştirmeleri (şimdilik düz metin okunur).
+- Logo ikonlarının uygulanması, gerçek AdMob kimlikleri, Play Console yüklemesi, test maili gönderimi.
+
 ## Ekran görüntüleri
 
 `docs/ekran-gorselleri/` klasöründe: ana ekran (gece), okuyucu, ayarlar, gündüz teması,
@@ -88,8 +110,8 @@ JAVA_HOME=... ./gradlew assembleDebug
 ```
 
 İmza: `app/keystore.properties` ve `app/GUNCELLEME_ANAHTARLARI/umay-release.jks`
-(depoya eklenmez). Çıktılar `cikti/` klasöründe: `Kitap-Dinle-1.4.apk`,
-`Kitap-Dinle-1.4.aab`.
+(depoya eklenmez). Çıktılar `cikti/` klasöründe: `Kitap-Dinle-1.5.apk`,
+`Kitap-Dinle-1.5.aab`.
 
 ## Proje yapısı
 

@@ -19,6 +19,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.umay.pdfreader.ads.AdController
 import com.umay.pdfreader.ads.BannerAd
+import android.widget.EditText
+import android.widget.FrameLayout
+import androidx.appcompat.app.AlertDialog
+import com.umay.pdfreader.data.ReadingPrefs
+import com.umay.pdfreader.data.ReadingStats
 import com.umay.pdfreader.databinding.ActivitySettingsBinding
 import com.umay.pdfreader.tts.TtsManager
 import com.umay.pdfreader.ui.ThemeManager
@@ -81,6 +86,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.btnRewardSettings.setOnClickListener { onRewardTap() }
         binding.btnTestVoice.setOnClickListener { testVoice() }
+        binding.btnSkipArabic.setOnClickListener {
+            ReadingPrefs.setSkipArabic(this, !ReadingPrefs.skipArabic(this))
+            refreshSelections()
+        }
+        binding.btnAutoNext.setOnClickListener {
+            ReadingPrefs.setAutoNext(this, !ReadingPrefs.autoNext(this))
+            refreshSelections()
+        }
+        binding.btnPron.setOnClickListener { showPronDialog() }
+        binding.btnStats.setOnClickListener { showStatsDialog() }
 
         initTestTts()
         applyTheme(ThemeManager.theme(this))
@@ -141,12 +156,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnBack.setTextColor(t.text)
         binding.tvSettingsTitle.setTextColor(t.text)
 
-        val cards = listOf(binding.cardAppearance, binding.cardReading, binding.cardRecordings, binding.cardAds)
+        val cards = listOf(binding.cardAppearance, binding.cardReading, binding.cardExtras, binding.cardRecordings, binding.cardAds)
         for (card in cards) {
             card.background = Ui.rounded(t.surface, 20f * density, t.line, (1 * density).toInt())
         }
         val labels = listOf(
-            binding.labelAppearance, binding.labelReading, binding.labelRecordings, binding.labelAds
+            binding.labelAppearance, binding.labelReading, binding.labelExtras, binding.labelRecordings, binding.labelAds
         )
         for (label in labels) label.setTextColor(t.accent)
         val texts = listOf(
@@ -154,7 +169,7 @@ class SettingsActivity : AppCompatActivity() {
             binding.labelEngine, binding.tvSpeedValue
         )
         for (v in texts) v.setTextColor(t.text)
-        val hints = listOf(binding.tvThemeHint, binding.tvEngineHint, binding.tvRecordHint, binding.tvAdFree, binding.tvAbout)
+        val hints = listOf(binding.tvThemeHint, binding.tvEngineHint, binding.tvExtrasHint, binding.tvRecordHint, binding.tvAdFree, binding.tvAbout)
         for (v in hints) v.setTextColor(t.dim)
 
         // Renk örnekleri: her vurgu düğmesinin yazısı kendi renginde.
@@ -175,6 +190,12 @@ class SettingsActivity : AppCompatActivity() {
         binding.btnRewardSettings.background = Ui.rounded(t.surfaceSoft, 1000f, t.accent, (1 * density).toInt())
         binding.btnRewardSettings.setTextColor(t.accent)
         binding.tvOutput.setTextColor(t.accent)
+        binding.btnPron.background = Ui.rounded(t.surfaceSoft, 1000f, t.line, (1 * density).toInt())
+        binding.btnPron.setTextColor(t.text)
+        binding.btnStats.background = Ui.rounded(t.surfaceSoft, 1000f, t.line, (1 * density).toInt())
+        binding.btnStats.setTextColor(t.text)
+        binding.btnSkipArabic.background = Ui.rounded(t.surfaceSoft, 1000f, t.line, (1 * density).toInt())
+        binding.btnAutoNext.background = Ui.rounded(t.surfaceSoft, 1000f, t.line, (1 * density).toInt())
     }
 
     /** Şu an sesin hangi çıkışa gideceğini gösterir (hoparlör / kulaklık). */
@@ -209,6 +230,14 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun refreshSelections() {
         val t = ThemeManager.theme(this)
+        val on = getString(R.string.settings_on)
+        val off = getString(R.string.settings_off)
+        val skipOn = ReadingPrefs.skipArabic(this)
+        val autoOn = ReadingPrefs.autoNext(this)
+        binding.btnSkipArabic.text = getString(R.string.settings_skip_arabic, if (skipOn) on else off)
+        binding.btnAutoNext.text = getString(R.string.settings_autonext, if (autoOn) on else off)
+        binding.btnSkipArabic.setTextColor(if (skipOn) t.accent else t.dim)
+        binding.btnAutoNext.setTextColor(if (autoOn) t.accent else t.dim)
         styleChip(binding.btnThemeDark, ThemeManager.mode(this) == ThemeManager.MODE_DARK, t)
         styleChip(binding.btnThemeLight, ThemeManager.mode(this) == ThemeManager.MODE_LIGHT, t)
         val accent = ThemeManager.accentId(this)
@@ -275,6 +304,61 @@ class SettingsActivity : AppCompatActivity() {
     private fun formatSpeed(rate: Float): String {
         val s = String.format(Locale.US, "%.2f", rate)
         return s.trimEnd('0').trimEnd('.') + "x"
+    }
+
+    private fun showPronDialog() {
+        val density = resources.displayMetrics.density
+        val input = EditText(this).apply {
+            hint = getString(R.string.pron_dialog_hint)
+            setText(TtsManager.pronunciation(this@SettingsActivity))
+            minLines = 5
+            maxLines = 10
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+        }
+        val pad = (16 * density).toInt()
+        val wrap = FrameLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.pron_dialog_title)
+            .setView(wrap)
+            .setPositiveButton(R.string.note_save) { _, _ ->
+                TtsManager.savePronunciation(this, input.text.toString())
+                Toast.makeText(this, R.string.pron_saved, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showStatsDialog() {
+        val today = ReadingStats.todaySeconds(this)
+        val total = ReadingStats.totalSeconds(this)
+        val msg = listOf(
+            getString(R.string.stats_today, formatDuration(today)),
+            getString(R.string.stats_total, formatDuration(total)),
+            getString(R.string.stats_pages, ReadingStats.totalPages(this)),
+            getString(R.string.stats_streak, ReadingStats.streakDays(this)),
+            "",
+            getString(R.string.stats_hint)
+        ).joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle(R.string.stats_title)
+            .setMessage(msg)
+            .setPositiveButton(R.string.ok, null)
+            .show()
+    }
+
+    private fun formatDuration(seconds: Long): String {
+        val s = seconds.coerceAtLeast(0)
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        return when {
+            h > 0 -> getString(R.string.duration_hm, h, m)
+            m > 0 -> getString(R.string.duration_m, m)
+            else -> getString(R.string.duration_s, s)
+        }
     }
 
     // ── Ses testi ────────────────────────────────────────────

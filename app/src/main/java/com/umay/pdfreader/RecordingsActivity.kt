@@ -107,8 +107,10 @@ class RecordingsActivity : AppCompatActivity() {
 
         val dateFormat = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("tr", "TR"))
         for (file in files) {
-            val (bookId, page) = PageRecorder.parseRecordingName(file.name)
-            val title = store.find(bookId)?.title ?: getString(R.string.record_no_book)
+            val (bookId, _) = PageRecorder.parseRecordingName(file.name)
+            val book = store.find(bookId)
+            val title = book?.title ?: getString(R.string.record_no_book)
+            val label = PageRecorder.recordingLabel(this, file.name, book?.pageCount ?: 0)
             val sizeMb = file.length() / (1024.0 * 1024.0)
             val sizeText = if (sizeMb >= 1.0) String.format(Locale.US, "%.1f MB", sizeMb)
             else String.format(Locale.US, "%d KB", (file.length() / 1024).coerceAtLeast(1))
@@ -130,7 +132,7 @@ class RecordingsActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             val tvTitle = TextView(this).apply {
-                text = "$title • ${getString(R.string.recording_meta, page + 1, dateFormat.format(Date(file.lastModified())))}"
+                text = "$title • ${getString(R.string.recording_meta_label, label, dateFormat.format(Date(file.lastModified())))}"
                 setTextColor(t.text)
                 textSize = 13f
                 setTypeface(typeface, Typeface.BOLD)

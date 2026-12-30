@@ -14,7 +14,8 @@ object ReadState {
         val message: String? = null,
         val chunkText: String = "",
         val chunkIndex: Int = -1,
-        val chunkCount: Int = 0
+        val chunkCount: Int = 0,
+        val sleepUntil: Long = 0L
     )
 
     @Volatile

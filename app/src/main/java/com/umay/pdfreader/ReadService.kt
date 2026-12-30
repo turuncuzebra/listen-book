@@ -25,9 +25,13 @@ import androidx.core.content.ContextCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import android.support.v4.media.session.MediaSessionCompat
 import android.support.v4.media.session.PlaybackStateCompat
+import com.umay.pdfreader.data.Book
+import com.umay.pdfreader.data.BookText
 import com.umay.pdfreader.data.LibraryStore
-import com.umay.pdfreader.data.PdfTextExtractor
+import com.umay.pdfreader.data.ReadingPrefs
+import com.umay.pdfreader.data.ReadingStats
 import com.umay.pdfreader.data.TextChunker
+import com.umay.pdfreader.tts.EdgeTts
 import com.umay.pdfreader.tts.ReadState
 import com.umay.pdfreader.tts.TtsManager
 import com.umay.pdfreader.widget.ListenWidgetProvider
@@ -53,6 +57,8 @@ class ReadService : Service() {
         const val ACTION_SET_VOICE = "com.umay.listenbook.action.SET_VOICE"
         const val ACTION_SET_ENGINE = "com.umay.listenbook.action.SET_ENGINE"
         const val ACTION_PREPARE = "com.umay.listenbook.action.PREPARE"
+        const val ACTION_SET_SLEEP = "com.umay.listenbook.action.SET_SLEEP"
+        const val ACTION_FIND_AND_PLAY = "com.umay.listenbook.action.FIND_AND_PLAY"
 
         const val EXTRA_BOOK_ID = "book_id"
         const val EXTRA_PAGE = "page"
@@ -60,6 +66,8 @@ class ReadService : Service() {
         const val EXTRA_RATE = "rate"
         const val EXTRA_VOICE = "voice"
         const val EXTRA_ENGINE = "engine"
+        const val EXTRA_MINUTES = "minutes"
+        const val EXTRA_QUERY = "query"
         private const val EXTRA_ENSURE_FG = "ensure_fg"
 
         private const val PREFETCH_CHUNKS = 4
@@ -118,6 +126,23 @@ class ReadService : Service() {
             intent.putExtra(EXTRA_ENGINE, engine)
             runCatching { context.applicationContext.startService(intent) }
         }
+
+        /** Uyku zamanlayicisi: [minutes] dakika sonra okumayi durdurur (0 = kapat). */
+        fun setSleep(context: Context, minutes: Int) {
+            val intent = Intent(context, ReadService::class.java).setAction(ACTION_SET_SLEEP)
+            intent.putExtra(EXTRA_MINUTES, minutes)
+            runCatching { context.applicationContext.startService(intent) }
+        }
+
+        /** Metin ici arama sonucundan dinleme: sayfayi acar ve [query] gecen cumleden okur. */
+        fun findAndPlay(context: Context, bookId: String, page: Int, query: String) {
+            val intent = Intent(context, ReadService::class.java).setAction(ACTION_FIND_AND_PLAY)
+            intent.putExtra(EXTRA_BOOK_ID, bookId)
+            intent.putExtra(EXTRA_PAGE, page)
+            intent.putExtra(EXTRA_QUERY, query)
+            intent.putExtra(EXTRA_ENSURE_FG, true)
+            runCatching { ContextCompat.startForegroundService(context.applicationContext, intent) }
+        }
     }
 
     private lateinit var store: LibraryStore
@@ -147,6 +172,9 @@ class ReadService : Service() {
     private var consecutiveSkips = 0
     private var engineRetries = 0
     private var foregroundStarted = false
+    private var sleepAtMs = 0L
+    private var findQuery: String? = null
+    private var listenStartMs = 0L
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -315,6 +343,24 @@ class ReadService : Service() {
                 tts?.setVoiceMode(intent.getStringExtra(EXTRA_VOICE) ?: "female")
                 stopSelfIfIdle()
             }
+            ACTION_SET_SLEEP -> {
+                val minutes = intent.getIntExtra(EXTRA_MINUTES, 0)
+                sleepAtMs = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
+                scheduleSleepWatch()
+                publish(null)
+                stopSelfIfIdle()
+            }
+            ACTION_FIND_AND_PLAY -> {
+                val id = intent.getStringExtra(EXTRA_BOOK_ID)
+                val page = intent.getIntExtra(EXTRA_PAGE, 0)
+                val query = intent.getStringExtra(EXTRA_QUERY)
+                if (id != null) {
+                    findQuery = query
+                    openAndPlay(id, page, -1)
+                } else {
+                    stopIfNotPlaying()
+                }
+            }
             ACTION_SET_ENGINE -> {
                 tts?.setEngineMode(intent.getStringExtra(EXTRA_ENGINE) ?: "auto")
                 stopSelfIfIdle()
@@ -356,7 +402,7 @@ class ReadService : Service() {
         var start = startChunk
         var atEnd = false
         val posPrefs = getSharedPreferences(PREFS, MODE_PRIVATE)
-        if (posPrefs.getString(KEY_FINISHED_BOOK, null) == id) {
+        if (posPrefs.getString(KEY_FINISHED_BOOK, null) == id && findQuery == null) {
             currentPage = 0
             start = 0
         } else if (start < 0) {
@@ -390,6 +436,7 @@ class ReadService : Service() {
         requestAudioFocus()
         startForegroundNow()
         publish(null)
+        scheduleSleepWatch()
         startEngineWait()
     }
 
@@ -437,6 +484,7 @@ class ReadService : Service() {
         requestAudioFocus()
         startForegroundNow()
         publish(null)
+        scheduleSleepWatch()
         startEngineWait()
     }
 
@@ -448,6 +496,8 @@ class ReadService : Service() {
     private fun pauseInternal() {
         playing = false
         wantPlay = false
+        trackListening()
+        listenStartMs = 0L
         generation++
         main.removeCallbacksAndMessages(null)
         tts?.stop()
@@ -469,6 +519,8 @@ class ReadService : Service() {
     private fun stopAndExit() {
         playing = false
         wantPlay = false
+        sleepAtMs = 0L
+        findQuery = null
         generation++
         main.removeCallbacksAndMessages(null)
         preparePending = 0
@@ -544,20 +596,16 @@ class ReadService : Service() {
         val id = bookId ?: return
         val page = currentPage
         val myGen = ++generation
-        val file = File(store.booksDir, store.find(id)?.fileName ?: "")
+        val book = store.find(id) ?: return
+        val file = File(store.booksDir, book.fileName)
         if (!file.exists()) {
             pauseWithMessage(getString(R.string.reader_missing))
             return
         }
         if (page != currentPage) return
         io.execute {
-            val text = try {
-                PdfTextExtractor.pageText(file, page)
-            } catch (_: Throwable) {
-                ""
-            }
             val list = try {
-                TextChunker.chunks(text)
+                chunksFor(book, page)
             } catch (_: Throwable) {
                 emptyList()
             }
@@ -573,7 +621,21 @@ class ReadService : Service() {
                 upcomingPageChunks = emptyList()
                 upcomingPageIndex = -1
                 upcomingLoading = false
-                val start = chunkIndex.coerceIn(0, list.size - 1)
+                var start = chunkIndex.coerceIn(0, list.size - 1)
+                val fq = findQuery
+                if (fq != null && fq.isNotBlank()) {
+                    val needle = fq.lowercase(java.util.Locale.forLanguageTag("tr-TR"))
+                    val found = list.indexOfFirst { it.lowercase(java.util.Locale.forLanguageTag("tr-TR")).contains(needle) }
+                    if (found >= 0) start = found
+                    if (found < 0 && list.size > 0) {
+                        // Kelime cümle sınırında bölünmüş olabilir: ilk kelimeyi ara.
+                        val firstWord = needle.split(Regex("\\s+")).firstOrNull { it.length >= 3 }
+                        if (firstWord != null) {
+                            val f2 = list.indexOfFirst { it.lowercase(java.util.Locale.forLanguageTag("tr-TR")).contains(firstWord) }
+                            if (f2 >= 0) start = f2
+                        }
+                    }
+                }
                 if (resumeAtEnd) {
                     resumeAtEnd = false
                     if (page == pageCount - 1 && start >= list.size - 1) {
@@ -621,6 +683,8 @@ class ReadService : Service() {
             return
         }
         currentChunkText = text
+        if (listenStartMs == 0L) listenStartMs = System.currentTimeMillis()
+        findQuery = null
         publish(null)
         enginePrefetchAhead(index + 1)
         tts?.speak(text, "$generation:$index")
@@ -634,7 +698,55 @@ class ReadService : Service() {
         val index = parts[1].toIntOrNull() ?: return
         if (gen != generation) return
         errorRetries = 0
+        trackListening()
+        if (sleepAtMs > 0L && System.currentTimeMillis() >= sleepAtMs) {
+            sleepAtMs = 0L
+            pauseInternal()
+            val msg = getString(R.string.sleep_done)
+            emitMessage(msg)
+            ReadState.update { it.copy(message = msg) }
+            return
+        }
         speakChunk(index + 1)
+    }
+
+    /** Dinlenen sureyi istatistiklere ekler. */
+    private fun trackListening() {
+        val start = listenStartMs
+        val now = System.currentTimeMillis()
+        if (start > 0L && now > start) {
+            val sec = ((now - start) / 1000L).coerceAtMost(600L)
+            if (sec > 0L) ReadingStats.addListening(this, sec)
+        }
+        listenStartMs = now
+    }
+
+    private fun scheduleSleepWatch() {
+        main.removeCallbacks(sleepCheck)
+        if (sleepAtMs > 0L) main.postDelayed(sleepCheck, 15_000L)
+    }
+
+    private val sleepCheck = object : Runnable {
+        override fun run() {
+            if (sleepAtMs <= 0L) return
+            if (!playing) return
+            if (System.currentTimeMillis() >= sleepAtMs) {
+                sleepAtMs = 0L
+                pauseInternal()
+                val msg = getString(R.string.sleep_done)
+                emitMessage(msg)
+                ReadState.update { it.copy(message = msg) }
+            } else {
+                main.postDelayed(this, 15_000L)
+            }
+        }
+    }
+
+    /** Sayfa metnini cumlelere boler; Arapca atlama aciksa Arapca satirlari cikarir. */
+    private fun chunksFor(book: Book, page: Int): List<String> {
+        val raw = BookText.pageText(store, book, page)
+        val filtered = if (ReadingPrefs.skipArabic(this)) EdgeTts.filterArabicLines(raw) else raw
+        return TextChunker.chunks(filtered).filter { EdgeTts.arabicRatio(it) < 0.5 }
     }
 
     private fun onUtteranceError(id: String?) {
@@ -660,6 +772,7 @@ class ReadService : Service() {
 
     private fun onPageFinished() {
         val id = bookId ?: return
+        ReadingStats.addPage(this)
         if (currentPage + 1 >= pageCount) {
             finishBook()
             return
@@ -682,6 +795,8 @@ class ReadService : Service() {
             store.updateProgress(id, pageCount - 1, pageCount)
         }
         currentChunkText = ""
+        trackListening()
+        listenStartMs = 0L
         pauseInternal()
         if (id != null) {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
@@ -691,6 +806,23 @@ class ReadService : Service() {
         }
         emitMessage(getString(R.string.reader_book_finished))
         ReadState.update { it.copy(message = getString(R.string.reader_book_finished)) }
+        // Siradaki kitaba otomatik gecis.
+        if (id != null && ReadingPrefs.autoNext(this)) {
+            val all = store.all()
+            val idx = all.indexOfFirst { it.id == id }
+            val next = if (idx >= 0 && idx + 1 < all.size) all[idx + 1] else null
+            if (next != null) {
+                ReadState.update {
+                    it.copy(message = getString(R.string.autonext_message, next.title))
+                }
+                main.postDelayed({
+                    if (!playing && next.id.isNotBlank()) {
+                        openAndPlay(next.id, 0, 0)
+                        emitMessage(getString(R.string.autonext_message, next.title))
+                    }
+                }, 1800L)
+            }
+        }
     }
 
     // ── Kayıt / durum ────────────────────────────────────────
@@ -717,7 +849,8 @@ class ReadService : Service() {
                 message = message,
                 chunkText = currentChunkText,
                 chunkIndex = if (playing) chunkIndex else -1,
-                chunkCount = chunks.size
+                chunkCount = chunks.size,
+                sleepUntil = sleepAtMs
             )
         }
         updateMediaSession(id, title)
@@ -738,11 +871,9 @@ class ReadService : Service() {
         val safePage = page.coerceIn(0, (book.pageCount - 1).coerceAtLeast(0))
         preparePending++
         io.execute {
-            val text = runCatching { PdfTextExtractor.pageText(file, safePage) }.getOrDefault("")
-            val list = runCatching { TextChunker.chunks(text) }.getOrDefault(emptyList())
+            val list = runCatching { chunksFor(book, safePage) }.getOrDefault(emptyList())
             val next = if (safePage + 1 < book.pageCount) {
-                val raw = runCatching { PdfTextExtractor.pageText(file, safePage + 1) }.getOrDefault("")
-                runCatching { TextChunker.chunks(raw) }.getOrDefault(emptyList())
+                runCatching { chunksFor(book, safePage + 1) }.getOrDefault(emptyList())
             } else {
                 emptyList()
             }
@@ -783,11 +914,11 @@ class ReadService : Service() {
                 }
             } else if (!upcomingLoading) {
                 upcomingLoading = true
-                val file = File(store.booksDir, store.find(id)?.fileName ?: "")
+                val bookNow = store.find(id)
                 val myGen = generation
                 io.execute {
-                    val raw = runCatching { PdfTextExtractor.pageText(file, nextPage) }.getOrDefault("")
-                    val list = runCatching { TextChunker.chunks(raw) }.getOrDefault(emptyList())
+                    val list = if (bookNow == null) emptyList()
+                    else runCatching { chunksFor(bookNow, nextPage) }.getOrDefault(emptyList())
                     main.post {
                         upcomingLoading = false
                         if (myGen == generation && nextPage == currentPage + 1 && playing) {

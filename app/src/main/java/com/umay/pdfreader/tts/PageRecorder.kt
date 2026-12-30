@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.umay.pdfreader.R
 import com.umay.pdfreader.data.PdfTextExtractor
 import com.umay.pdfreader.data.TextChunker
 import java.io.File
@@ -20,12 +21,28 @@ object PageRecorder {
     fun recordingFile(recordingsDir: File, bookId: String, page: Int): File =
         File(recordingsDir, "${bookId}__p$page.wav")
 
-    fun record(
+    fun rangeFile(recordingsDir: File, bookId: String, pages: List<Int>, totalPages: Int): File {
+        val first = pages.firstOrNull() ?: 0
+        val last = pages.lastOrNull() ?: 0
+        val suffix = when {
+            pages.size == 1 -> "p$first"
+            first == 0 && last == totalPages - 1 -> "pall"
+            else -> "p${first}-${last}"
+        }
+        return File(recordingsDir, "${bookId}__$suffix.wav")
+    }
+
+    /**
+     * Seçilen sayfaları (veya tüm kitabı) tek WAV dosyasına kaydeder.
+     * [textProvider] sayfa metnini verir; [skipArabic] açıkken Arapça ağırlıklı satırlar atlanır.
+     */
+    fun recordPages(
         context: Context,
-        bookId: String,
-        page: Int,
-        sourcePdf: File,
+        pages: List<Int>,
         outFile: File,
+        textProvider: (Int) -> String,
+        skipArabic: Boolean,
+        onProgress: (Int, Int) -> Unit,
         onDone: (File) -> Unit,
         onError: (String) -> Unit
     ) {
@@ -33,10 +50,18 @@ object PageRecorder {
         val appContext = context.applicationContext
         val fail = { msg: String -> main.post { onError(msg) } }
 
-        val raw = PdfTextExtractor.pageText(sourcePdf, page)
-        val parts = TextChunker.chunks(raw, 2800)
+        val parts = ArrayList<String>()
+        for (page in pages) {
+            val raw = runCatching { textProvider(page) }.getOrDefault("")
+            val filtered = if (skipArabic) EdgeTts.filterArabicLines(raw) else raw
+            for (chunk in TextChunker.chunks(filtered, 2800)) {
+                if (chunk.isNotBlank() && EdgeTts.arabicRatio(chunk) < 0.5) {
+                    parts.add(TtsManager.applyPronunciation(appContext, chunk))
+                }
+            }
+        }
         if (parts.isEmpty()) {
-            fail("Bu sayfada kaydedilecek metin yok. Taranmış sayfa olabilir.")
+            fail("Bu sayfalarda kaydedilecek metin yok. Taranmış sayfa olabilir.")
             return
         }
 
@@ -62,6 +87,7 @@ object PageRecorder {
                 return
             }
             val partText = parts[index]
+            main.post { onProgress(index + 1, parts.size) }
             val partFile = File(tempDir, "part_${System.nanoTime()}.wav")
             tempFiles.add(partFile)
             runCatching {
@@ -82,7 +108,7 @@ object PageRecorder {
                     return@post
                 }
                 val t = tts ?: return@post
-                val locale = if (EdgeTts.arabicRatio(raw) >= 0.15) Locale("ar") else Locale("tr", "TR")
+                val locale = if (EdgeTts.arabicRatio(parts.first()) >= 0.15) Locale("ar") else Locale("tr", "TR")
                 runCatching {
                     if (t.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) t.language = locale
                     t.setSpeechRate(1.0f)
@@ -184,7 +210,32 @@ object PageRecorder {
         val idx = base.lastIndexOf("__p")
         if (idx <= 0) return Pair("", 0)
         val bookId = base.substring(0, idx)
-        val page = base.substring(idx + 3).toIntOrNull() ?: 0
+        val tail = base.substring(idx + 3)
+        val page = tail.substringBefore('-').toIntOrNull() ?: 0
         return Pair(bookId, page)
+    }
+
+    /** Kayıt adındaki sayfa etiketi: "p7", "p12-16" veya "pall". */
+    fun parseRecordingTag(name: String): String {
+        val base = name.removeSuffix(".wav")
+        val idx = base.lastIndexOf("__p")
+        if (idx <= 0) return ""
+        return base.substring(idx + 3)
+    }
+
+    fun recordingLabel(context: Context, name: String, totalPages: Int): String {
+        val tag = parseRecordingTag(name)
+        return when {
+            tag == "all" -> context.getString(R.string.recording_label_all, totalPages)
+            tag.contains('-') -> {
+                val a = tag.substringBefore('-').toIntOrNull() ?: 0
+                val b = tag.substringAfter('-').toIntOrNull() ?: a
+                context.getString(R.string.recording_label_range, a + 1, b + 1)
+            }
+            else -> {
+                val p = tag.toIntOrNull() ?: 0
+                context.getString(R.string.recording_label_page, p + 1)
+            }
+        }
     }
 }

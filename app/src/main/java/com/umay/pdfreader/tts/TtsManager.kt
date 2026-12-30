@@ -65,6 +65,7 @@ class TtsManager(
         private set
     @Volatile var engineMode: String = prefs.getString(KEY_ENGINE, "auto") ?: "auto"
         private set
+    @Volatile private var pronRaw: String = prefs.getString(KEY_PRON, "") ?: ""
 
     init {
         try {
@@ -168,7 +169,7 @@ class TtsManager(
         stopInternalPlayer()
         stopped = false
         currentId = utteranceId
-        val clean = text.trim()
+        val clean = applyPron(text.trim())
         currentText = clean
         if (clean.isEmpty()) {
             main.post { if (currentId == utteranceId) onDone(utteranceId) }
@@ -406,7 +407,7 @@ class TtsManager(
             cancelPrefetch()
             return
         }
-        val wanted = texts.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_PREFETCH_ITEMS)
+        val wanted = texts.map { applyPron(it.trim()) }.filter { it.isNotEmpty() }.distinct().take(MAX_PREFETCH_ITEMS)
         if (wanted.isEmpty()) return
         val voiceNow = voiceMode
         val rateNow = rate
@@ -427,6 +428,8 @@ class TtsManager(
             }
         }
     }
+
+    private fun applyPron(text: String): String = applyPairs(pronRaw, text)
 
     /** Kuyrukta bekleyen ya da hazırlanmakta olan ses var mı? */
     fun hasPrefetchWork(): Boolean = synchronized(prefetchLock) {
@@ -550,6 +553,7 @@ class TtsManager(
         private const val KEY_PITCH = "pitch"
         private const val KEY_VOICE = "voice"
         private const val KEY_ENGINE = "engine"
+        private const val KEY_PRON = "pron"
         private const val SYNTH_TIMEOUT_MS = 45_000L
         private const val MAX_PREFETCH_ITEMS = 8
         private const val MAX_CACHE_BYTES = 80L * 1024L * 1024L
@@ -577,5 +581,31 @@ class TtsManager(
 
         fun engine(context: Context): String =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ENGINE, "auto") ?: "auto"
+
+        /** "yanlış=doğru" satırlarından oluşan telaffuz sözlüğü (ham metin). */
+        fun pronunciation(context: Context): String =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PRON, "") ?: ""
+
+        fun savePronunciation(context: Context, raw: String) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_PRON, raw).apply()
+        }
+
+        fun applyPronunciation(context: Context, text: String): String =
+            applyPairs(pronunciation(context), text)
+
+        internal fun applyPairs(raw: String, text: String): String {
+            if (raw.isBlank() || text.isEmpty()) return text
+            var out = text
+            for (line in raw.split('\n')) {
+                val i = line.indexOf('=')
+                if (i <= 0) continue
+                val from = line.substring(0, i).trim()
+                val to = line.substring(i + 1).trim()
+                if (from.isEmpty()) continue
+                out = out.replace(from, to, ignoreCase = true)
+            }
+            return out
+        }
     }
 }

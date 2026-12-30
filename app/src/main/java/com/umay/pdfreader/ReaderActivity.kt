@@ -1,5 +1,6 @@
 package com.umay.pdfreader
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
@@ -8,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -17,8 +20,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import com.umay.pdfreader.ads.BannerAd
+import com.umay.pdfreader.data.Annotations
 import com.umay.pdfreader.data.Book
+import com.umay.pdfreader.data.BookText
 import com.umay.pdfreader.data.LibraryStore
+import com.umay.pdfreader.data.ReadingPrefs
 import com.umay.pdfreader.databinding.ActivityReaderBinding
 import com.umay.pdfreader.tts.PageRecorder
 import com.umay.pdfreader.tts.ReadState
@@ -30,6 +36,7 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -39,7 +46,9 @@ class ReaderActivity : AppCompatActivity() {
         const val EXTRA_BOOK_ID = "book_id"
         const val EXTRA_START_PAGE = "start_page"
         private const val AD_CHECK_MS = 15_000L
+        private const val RECORD_CONFIRM_LIMIT = 40
         private val SPEED_STEPS = floatArrayOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        private val SLEEP_STEPS = intArrayOf(0, 15, 30, 45, 60)
     }
 
     private lateinit var binding: ActivityReaderBinding
@@ -52,6 +61,7 @@ class ReaderActivity : AppCompatActivity() {
     private var currentPage = 0
     private var lastThemeSig = ""
     private var recording = false
+    private var isTextBook = false
 
     private val pdfExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -103,8 +113,11 @@ class ReaderActivity : AppCompatActivity() {
             return
         }
         book = found
+        isTextBook = BookText.isTextFormat(found.format)
 
         binding.tvTitle.text = found.title
+        binding.textScroll.isVisible = isTextBook
+        binding.pageView.isVisible = !isTextBook
         setupControls()
         applyTheme(ThemeManager.theme(this))
         updateSpeedLabel()
@@ -117,7 +130,13 @@ class ReaderActivity : AppCompatActivity() {
 
         val wanted = intent.getIntExtra(EXTRA_START_PAGE, found.currentPage)
             .coerceIn(0, (found.pageCount - 1).coerceAtLeast(0))
-        openPdf(file, wanted)
+        if (isTextBook) {
+            pageCount = found.pageCount.coerceAtLeast(1)
+            binding.pageSlider.max = (pageCount - 1).coerceAtLeast(0)
+            renderPage(wanted, notifyService = false)
+        } else {
+            openPdf(file, wanted)
+        }
     }
 
     override fun onResume() {
@@ -132,6 +151,7 @@ class ReaderActivity : AppCompatActivity() {
         ReadState.addListener(stateListener)
         updatePlayUi(ReadState.snap)
         updateSpeedLabel()
+        updateStar()
         banner.refresh()
         mainHandler.removeCallbacks(adTicker)
         mainHandler.postDelayed(adTicker, AD_CHECK_MS)
@@ -163,11 +183,15 @@ class ReaderActivity : AppCompatActivity() {
         Ui.applySystemBars(this, binding.readerRoot, t)
 
         binding.btnBack.setTextColor(t.text)
+        binding.btnSearch.setTextColor(t.text)
+        binding.btnMore.setTextColor(t.text)
         binding.tvTitle.setTextColor(t.text)
         binding.tvReadStatus.setTextColor(t.accent)
         binding.tvCounter.background = Ui.rounded(t.accentSoft, 1000f, t.accent, (1 * density).toInt())
         binding.tvCounter.setTextColor(t.accent)
-        binding.pageFrame.setBackgroundColor(if (t.dark) Color.parseColor("#081226") else Color.parseColor("#DCE6F5"))
+        val frameColor = if (t.dark) Color.parseColor("#081226") else Color.parseColor("#DCE6F5")
+        binding.pageFrame.setBackgroundColor(if (isTextBook) (if (t.dark) t.surface else Color.WHITE) else frameColor)
+        binding.tvTextPage.setTextColor(t.text)
         Ui.progressTint(binding.loading, t.accent)
 
         binding.bottomBar.background = Ui.rounded(t.surface, 0f, t.line, (1 * density).toInt()).apply {
@@ -185,6 +209,7 @@ class ReaderActivity : AppCompatActivity() {
         binding.btnRec.background = Ui.rounded(t.surfaceSoft, 1000f, t.line, (1 * density).toInt())
         binding.btnRec.setTextColor(t.text)
         binding.tvSpeed.setTextColor(t.accent)
+        binding.tvSleep.setTextColor(t.accent)
         runCatching { binding.pageSlider.progressTintList = android.content.res.ColorStateList.valueOf(t.accent) }
         runCatching { binding.pageSlider.thumbTintList = android.content.res.ColorStateList.valueOf(t.accent) }
         runCatching {
@@ -198,6 +223,7 @@ class ReaderActivity : AppCompatActivity() {
         binding.errorDetail.setTextColor(t.dim)
         binding.btnErrorBack.background = Ui.rounded(t.accent, 1000f)
         binding.btnErrorBack.setTextColor(t.onAccent)
+        updateStar()
     }
 
     private fun setupControls() {
@@ -213,6 +239,10 @@ class ReaderActivity : AppCompatActivity() {
         }
         binding.btnRec.setOnClickListener { onRecTap() }
         binding.tvSpeed.setOnClickListener { cycleSpeed() }
+        binding.tvSleep.setOnClickListener { cycleSleep() }
+        binding.btnSearch.setOnClickListener { showSearchDialog() }
+        binding.btnStar.setOnClickListener { toggleBookmark() }
+        binding.btnMore.setOnClickListener { showMoreMenu() }
         binding.btnPlay.setOnLongClickListener {
             startReadingFromCurrentPage()
             true
@@ -288,6 +318,19 @@ class ReaderActivity : AppCompatActivity() {
         binding.loading.isVisible = true
         binding.errorBox.isVisible = false
 
+        if (isTextBook) {
+            runOnPdf {
+                if (myGeneration != generation) return@runOnPdf
+                val b = book ?: return@runOnPdf
+                val text = runCatching { BookText.pageText(store, b, target) }.getOrDefault("")
+                mainHandler.post {
+                    if (myGeneration != generation || isFinishing || isDestroyed) return@post
+                    showTextPage(text)
+                }
+            }
+            return
+        }
+
         runOnPdf {
             if (myGeneration != generation) return@runOnPdf
             val pdf = renderer ?: return@runOnPdf
@@ -307,6 +350,14 @@ class ReaderActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun showTextPage(text: String) {
+        binding.tvTextPage.text = text.ifBlank { getString(R.string.reader_empty_text_page) }
+        binding.tvTextPage.textSize = 17f * ReadingPrefs.fontScale(this)
+        binding.textScroll.scrollTo(0, 0)
+        binding.loading.isVisible = false
+        binding.errorBox.isVisible = false
     }
 
     private fun renderBitmap(pdf: PdfRenderer, page: Int): Bitmap {
@@ -355,6 +406,329 @@ class ReaderActivity : AppCompatActivity() {
         val hasNext = page < pageCount - 1
         binding.btnNext.isEnabled = hasNext
         binding.btnNext.alpha = if (hasNext) 1f else 0.38f
+        updateStar()
+    }
+
+    private fun updateStar() {
+        val marked = Annotations.bookmarkAt(this, bookId, currentPage) != null
+        binding.btnStar.text = if (marked) "★" else "☆"
+        binding.btnStar.setTextColor(
+            if (marked) ThemeManager.theme(this).accent else ThemeManager.theme(this).text
+        )
+    }
+
+    // ── Yer imi, not, paylaşım ───────────────────────────────
+
+    private fun toggleBookmark() {
+        val pageText = runCatching { book?.let { BookText.pageText(store, it, currentPage) } }.getOrNull() ?: ""
+        val added = Annotations.toggleBookmark(this, bookId, currentPage, excerpt(pageText))
+        updateStar()
+        Toast.makeText(
+            this,
+            if (added) R.string.bookmark_added else R.string.bookmark_removed,
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun excerpt(text: String): String =
+        text.replace(Regex("\\s+"), " ").trim().take(400)
+
+    private fun addNoteDialog() {
+        val density = resources.displayMetrics.density
+        val input = EditText(this).apply {
+            hint = getString(R.string.note_hint)
+            minLines = 3
+            maxLines = 8
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+        }
+        val pad = (16 * density).toInt()
+        val wrap = FrameLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        val page = currentPage
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.note_dialog_title) + " • " + getString(R.string.reader_page_of, page + 1, pageCount))
+            .setView(wrap)
+            .setPositiveButton(R.string.note_save) { _, _ ->
+                val note = input.text.toString().trim()
+                if (note.isEmpty()) return@setPositiveButton
+                val b = book ?: return@setPositiveButton
+                runOnPdf {
+                    val text = runCatching { BookText.pageText(store, b, page) }.getOrDefault("")
+                    Annotations.addNote(this, bookId, page, note, excerpt(text))
+                    mainHandler.post {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this, R.string.note_saved, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showBookmarksDialog() {
+        val entries = Annotations.all(this, bookId)
+        if (entries.isEmpty()) {
+            Toast.makeText(this, R.string.bookmarks_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = entries.map { e ->
+            val tag = if (e.kind == "note") "📝" else "☆"
+            val extra = if (e.kind == "note") " — " + e.note.replace(Regex("\\s+"), " ").take(40) else ""
+            "$tag " + getString(R.string.reader_page_of, e.page + 1, pageCount) + extra
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.menu_bookmarks_notes, entries.size))
+            .setItems(labels) { _, which ->
+                val entry = entries[which]
+                val options = arrayOf(
+                    getString(R.string.entry_goto),
+                    getString(R.string.entry_share),
+                    getString(R.string.entry_delete)
+                )
+                AlertDialog.Builder(this)
+                    .setTitle(labels[which])
+                    .setItems(options) { _, opt ->
+                        when (opt) {
+                            0 -> goTo(entry.page)
+                            1 -> shareEntry(entry)
+                            2 -> {
+                                Annotations.remove(this, entry.id)
+                                updateStar()
+                                Toast.makeText(this, R.string.entry_deleted, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    .show()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun shareEntry(entry: Annotations.Entry) {
+        val sb = StringBuilder()
+        if (entry.kind == "note") {
+            sb.append(getString(R.string.share_note_header, entry.page + 1)).append("\n")
+            sb.append(entry.note).append("\n\n")
+        }
+        sb.append(getString(R.string.share_page_header, book?.title ?: "", entry.page + 1)).append("\n\n")
+        if (entry.text.isNotBlank()) sb.append(entry.text).append("\n\n")
+        sb.append(getString(R.string.share_signature))
+        shareText(sb.toString())
+    }
+
+    private fun sharePage() {
+        val b = book ?: return
+        val page = currentPage
+        runOnPdf {
+            val text = runCatching { BookText.pageText(store, b, page) }.getOrDefault("")
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                val body = getString(R.string.share_page_header, b.title, page + 1) + "\n\n" +
+                    excerptPage(text) + "\n\n" + getString(R.string.share_signature)
+                shareText(body)
+            }
+        }
+    }
+
+    private fun excerptPage(text: String): String {
+        val clean = text.replace(Regex("[ \\t]+"), " ").trim()
+        return if (clean.length > 4000) clean.take(4000) + "…" else clean
+    }
+
+    private fun shareText(text: String) {
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            startActivity(Intent.createChooser(send, getString(R.string.share_chooser)))
+        }.onFailure {
+            Toast.makeText(this, R.string.reader_error, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ── Metin içi arama ──────────────────────────────────────
+
+    private fun showSearchDialog() {
+        val density = resources.displayMetrics.density
+        val input = EditText(this).apply {
+            hint = getString(R.string.search_hint)
+            setSingleLine(true)
+        }
+        val pad = (16 * density).toInt()
+        val wrap = FrameLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.search_title)
+            .setView(wrap)
+            .setPositiveButton(R.string.search_action) { _, _ ->
+                val q = input.text.toString().trim()
+                if (q.isNotEmpty()) runSearch(q)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun runSearch(query: String) {
+        val b = book ?: return
+        Toast.makeText(this, R.string.search_running, Toast.LENGTH_SHORT).show()
+        runOnPdf {
+            val results = runCatching { BookText.search(store, b, query, 80) }.getOrDefault(emptyList())
+            mainHandler.post {
+                if (isFinishing || isDestroyed) return@post
+                if (results.isEmpty()) {
+                    Toast.makeText(this, R.string.search_empty, Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+                val labels = results.map {
+                    getString(R.string.search_result_item, it.first + 1, it.second.take(90))
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.search_results_title, results.size))
+                    .setItems(labels) { _, which ->
+                        val page = results[which].first
+                        goTo(page)
+                        ReadService.findAndPlay(this, bookId, page, query)
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
+            }
+        }
+    }
+
+    // ── Toplu seslendirme ────────────────────────────────────
+
+    private fun showRecordDialog() {
+        val options = ArrayList<Pair<String, List<Int>>>()
+        options.add(
+            getString(R.string.record_opt_page, currentPage + 1) to listOf(currentPage)
+        )
+        val nextEnd = (currentPage + 5).coerceAtMost(pageCount - 1)
+        if (nextEnd > currentPage) {
+            options.add(
+                getString(R.string.record_opt_next5, currentPage + 1, nextEnd + 1) to (currentPage..nextEnd).toList()
+            )
+        }
+        val restCount = pageCount - currentPage
+        if (restCount > 1) {
+            options.add(
+                getString(R.string.record_opt_rest, restCount) to (currentPage until pageCount).toList()
+            )
+        }
+        if (pageCount > 1) {
+            options.add(
+                getString(R.string.record_opt_all, pageCount) to (0 until pageCount).toList()
+            )
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.record_dialog_title)
+            .setItems(options.map { it.first }.toTypedArray()) { _, which ->
+                val pages = options[which].second
+                if (pages.size > RECORD_CONFIRM_LIMIT) {
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.record_confirm_title)
+                        .setMessage(getString(R.string.record_confirm_text, pages.size))
+                        .setPositiveButton(R.string.record_confirm_yes) { _, _ -> startRecord(pages) }
+                        .setNegativeButton(R.string.cancel, null)
+                        .show()
+                } else {
+                    startRecord(pages)
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun onRecTap() {
+        startRecord(listOf(currentPage))
+    }
+
+    private fun startRecord(pages: List<Int>) {
+        if (recording) return
+        val b = book ?: return
+        val source = File(store.booksDir, b.fileName)
+        if (!source.exists()) {
+            Toast.makeText(this, R.string.reader_missing, Toast.LENGTH_SHORT).show()
+            return
+        }
+        recording = true
+        binding.btnRec.isEnabled = false
+        binding.btnRec.alpha = 0.55f
+        binding.btnRec.text = getString(R.string.reader_recording)
+        val outFile = PageRecorder.rangeFile(store.recordingsDir, bookId, pages, pageCount)
+        Toast.makeText(this, R.string.reader_recording, Toast.LENGTH_SHORT).show()
+        PageRecorder.recordPages(
+            context = this,
+            pages = pages,
+            outFile = outFile,
+            textProvider = { p -> BookText.pageText(store, b, p) },
+            skipArabic = ReadingPrefs.skipArabic(this),
+            onProgress = { i, total ->
+                if (!recording || isFinishing || isDestroyed) return@recordPages
+                binding.btnRec.text = getString(R.string.reader_rec_progress, i, total)
+            },
+            onDone = {
+                if (isFinishing || isDestroyed) return@recordPages
+                recording = false
+                binding.btnRec.isEnabled = true
+                binding.btnRec.alpha = 1f
+                binding.btnRec.text = getString(R.string.reader_rec_btn)
+                val title = book?.title ?: getString(R.string.record_no_book)
+                val message = if (pages.size == 1) {
+                    getString(R.string.record_ready_text, title, pages.first() + 1)
+                } else {
+                    getString(R.string.record_ready_multi, title, pages.size)
+                }
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.record_ready_title)
+                    .setMessage(message)
+                    .setPositiveButton(R.string.record_open) { _, _ ->
+                        startActivity(Intent(this, RecordingsActivity::class.java))
+                    }
+                    .setNegativeButton(R.string.ok, null)
+                    .show()
+            },
+            onError = { message ->
+                if (isFinishing || isDestroyed) return@recordPages
+                recording = false
+                binding.btnRec.isEnabled = true
+                binding.btnRec.alpha = 1f
+                binding.btnRec.text = getString(R.string.reader_rec_btn)
+                Toast.makeText(this, message.ifBlank { getString(R.string.reader_rec_failed) }, Toast.LENGTH_LONG).show()
+            }
+        )
+    }
+
+    // ── Menü ─────────────────────────────────────────────────
+
+    private fun showMoreMenu() {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add(getString(R.string.menu_add_note) to { addNoteDialog() })
+        items.add(getString(R.string.menu_bookmarks_notes, Annotations.all(this, bookId).size) to { showBookmarksDialog() })
+        items.add(getString(R.string.menu_share_page) to { sharePage() })
+        items.add(getString(R.string.menu_record_pages) to { showRecordDialog() })
+        if (isTextBook) {
+            items.add(getString(R.string.menu_font_bigger) to { changeFont(0.12f) })
+            items.add(getString(R.string.menu_font_smaller) to { changeFont(-0.12f) })
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.menu_more_title)
+            .setItems(items.map { it.first }.toTypedArray()) { _, which -> items[which].second() }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun changeFont(delta: Float) {
+        ReadingPrefs.setFontScale(this, ReadingPrefs.fontScale(this) + delta)
+        if (isTextBook) {
+            renderPage(currentPage, notifyService = false)
+        }
     }
 
     // ── Sesli okuma ──────────────────────────────────────────
@@ -377,6 +751,14 @@ class ReaderActivity : AppCompatActivity() {
         val chunk = if (sameBook) snap.chunkText.trim() else ""
         binding.tvReadChunk.isVisible = chunk.isNotEmpty()
         if (chunk.isNotEmpty()) binding.tvReadChunk.text = chunk
+
+        val remainingMs = snap.sleepUntil - System.currentTimeMillis()
+        if (snap.sleepUntil > 0L && remainingMs > 0L) {
+            val mins = ceil(remainingMs / 60_000.0).toInt().coerceAtLeast(1)
+            binding.tvSleep.text = getString(R.string.sleep_label, mins)
+        } else {
+            binding.tvSleep.text = getString(R.string.sleep_btn)
+        }
     }
 
     private fun onPlayPauseTap() {
@@ -397,51 +779,26 @@ class ReaderActivity : AppCompatActivity() {
         binding.tvReadStatus.text = getString(R.string.reader_engine_preparing)
     }
 
-    private fun onRecTap() {
-        if (recording) return
-        val pdfFile = File(store.booksDir, book?.fileName ?: return)
-        if (!pdfFile.exists()) {
-            Toast.makeText(this, R.string.reader_missing, Toast.LENGTH_SHORT).show()
-            return
-        }
-        recording = true
-        binding.btnRec.isEnabled = false
-        binding.btnRec.alpha = 0.55f
-        binding.btnRec.text = getString(R.string.reader_recording)
-        val page = currentPage
-        val outFile = PageRecorder.recordingFile(store.recordingsDir, bookId, page)
-        Toast.makeText(this, R.string.reader_recording, Toast.LENGTH_SHORT).show()
-        PageRecorder.record(
-            context = this,
-            bookId = bookId,
-            page = page,
-            sourcePdf = pdfFile,
-            outFile = outFile,
-            onDone = {
-                if (isFinishing || isDestroyed) return@record
-                recording = false
-                binding.btnRec.isEnabled = true
-                binding.btnRec.alpha = 1f
-                binding.btnRec.text = getString(R.string.reader_rec_btn)
-                val title = book?.title ?: getString(R.string.record_no_book)
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.record_ready_title)
-                    .setMessage(getString(R.string.record_ready_text, title, page + 1))
-                    .setPositiveButton(R.string.record_open) { _, _ ->
-                        startActivity(android.content.Intent(this, RecordingsActivity::class.java))
-                    }
-                    .setNegativeButton(R.string.ok, null)
-                    .show()
-            },
-            onError = { message ->
-                if (isFinishing || isDestroyed) return@record
-                recording = false
-                binding.btnRec.isEnabled = true
-                binding.btnRec.alpha = 1f
-                binding.btnRec.text = getString(R.string.reader_rec_btn)
-                Toast.makeText(this, message.ifBlank { getString(R.string.reader_rec_failed) }, Toast.LENGTH_LONG).show()
+    private fun cycleSleep() {
+        val until = ReadState.snap.sleepUntil
+        val remainingMin = if (until > System.currentTimeMillis()) {
+            ceil((until - System.currentTimeMillis()) / 60_000.0).toInt()
+        } else 0
+        var next = 0
+        for (step in SLEEP_STEPS) {
+            if (step > remainingMin) {
+                next = step
+                break
             }
-        )
+        }
+        ReadService.setSleep(this, next)
+        if (next > 0) {
+            Toast.makeText(this, getString(R.string.sleep_set, next), Toast.LENGTH_SHORT).show()
+            binding.tvSleep.text = getString(R.string.sleep_label, next)
+        } else {
+            Toast.makeText(this, R.string.sleep_off, Toast.LENGTH_SHORT).show()
+            binding.tvSleep.text = getString(R.string.sleep_btn)
+        }
     }
 
     private fun cycleSpeed() {

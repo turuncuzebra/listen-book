@@ -106,6 +106,7 @@ class LibraryStore(context: Context) {
         val list = load()
         if (!list.removeAll { it.id == book.id }) return
         save(list)
+        Annotations.removeBook(appContext, book.id)
         runCatching { File(booksDir, book.fileName).delete() }
         if (book.coverName.isNotBlank()) {
             runCatching { File(coversDir, book.coverName).delete() }
@@ -137,7 +138,8 @@ class LibraryStore(context: Context) {
                         favorite = o.optBoolean("favorite", false),
                         addedAt = o.optLong("addedAt", 0L),
                         lastOpenedAt = o.optLong("lastOpenedAt", 0L),
-                        sortOrder = o.optInt("sortOrder", i + 1)
+                        sortOrder = o.optInt("sortOrder", i + 1),
+                        format = o.optString("format", if (fileName.endsWith(".txt")) "txt" else "pdf")
                     )
                 )
             }
@@ -162,6 +164,7 @@ class LibraryStore(context: Context) {
                     .put("addedAt", b.addedAt)
                     .put("lastOpenedAt", b.lastOpenedAt)
                     .put("sortOrder", b.sortOrder)
+                    .put("format", b.format)
             )
         }
         prefs.edit().putString(KEY_BOOKS, array.toString()).apply()

@@ -1,6 +1,6 @@
 # Kitap Dinle — Play Console Mağaza Metinleri
 
-Uygulama: **Kitap Dinle** · Paket: `com.umay.listenbook` · Sürüm 1.3 (versionCode 4)
+Uygulama: **Kitap Dinle** · Paket: `com.umay.listenbook` · Sürüm 1.4 (versionCode 5)
 Kategori önerisi: Kitaplar ve Referans (alternatif: Eğitim)
 Gizlilik politikası URL'si (GitHub Pages açıldıktan sonra):
 `https://turuncuzebra.github.io/listen-book/gizlilik.html`

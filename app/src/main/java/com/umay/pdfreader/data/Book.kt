@@ -12,7 +12,8 @@ data class Book(
     val favorite: Boolean = false,
     val addedAt: Long,
     val lastOpenedAt: Long = 0L,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val format: String = "pdf"
 ) {
     val progressPercent: Int
         get() = when {

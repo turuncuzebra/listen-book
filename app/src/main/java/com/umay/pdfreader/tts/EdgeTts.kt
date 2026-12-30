@@ -204,6 +204,10 @@ object EdgeTts {
         }
     }
 
+    /** Arapça ağırlıklı satırları (ayet metinleri) atar; Türkçe meal satırları kalır. */
+    fun filterArabicLines(text: String): String =
+        text.lines().filter { it.isBlank() || arabicRatio(it) < 0.5 }.joinToString("\n")
+
     fun arabicRatio(text: String): Double {
         if (text.isEmpty()) return 0.0
         var arabic = 0

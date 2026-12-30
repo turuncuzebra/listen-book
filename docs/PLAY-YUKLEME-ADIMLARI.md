@@ -1,6 +1,6 @@
 # Kitap Dinle — Play Console'a Yükleme Adımları
 
-Hazır dosya: `cikti/Kitap-Dinle-1.3.aab` (imzalı, `jarsigner` doğrulandı, versionCode 4).
+Hazır dosya: `cikti/Kitap-Dinle-1.4.aab` (imzalı, `jarsigner` doğrulandı, versionCode 5).
 İmza anahtarı: `app/GUNCELLEME_ANAHTARLARI/umay-release.jks` + `app/keystore.properties`
 (depoda yok, kaybetme).
 
@@ -43,13 +43,13 @@ Hazır dosya: `cikti/Kitap-Dinle-1.3.aab` (imzalı, `jarsigner` doğrulandı, ve
 
 ## 4. İlk AAB ve kapalı test
 1. **Test ve yayınlama → Kapalı test → Yeni sürüm**.
-2. `cikti/Kitap-Dinle-1.3.aab` dosyasını yükle. Play App Signing'i kabul et.
+2. `cikti/Kitap-Dinle-1.4.aab` dosyasını yükle. Play App Signing'i kabul et.
 3. Sürüm notları:
    ```
-   Kitap Dinle 1.3: okunan cümle koyu turuncu satırda büyük yazıyla görünür; sonraki cümleler
-   arka planda hazırlanır; uzun okumada durma hatası düzeltildi; kaldığın cümleden devam;
-   biten kitapta “Dinle” kitabı baştan başlatır; “Durdur” sonrası durum doğru gösterilir;
-   rafın üstünde neon çizgi ve derinlikli raf arka fonu; uygulamanın adı Kitap Dinle oldu.
+   Kitap Dinle 1.4: TXT ve EPUB desteği; uyku zamanlayıcısı; kitap bitince sıradaki kitaba
+   otomatik geçiş; metin içi arama ve sonuçtan dinleme; yer imi, not ve sayfa paylaşımı;
+   toplu seslendirme (seçilen sayfalar veya tüm kitap tek WAV); Arapça satırları atlama;
+   telaffuz sözlüğü; okuma istatistikleri.
    ```
 4. Test kullanıcıları: `docs/KAPALI-TEST-KULLANICILARI.md` listesini yapıştır.
 5. İncelemeye gönder → yayına al (kapalı test).
@@ -78,7 +78,7 @@ Hazır dosya: `cikti/Kitap-Dinle-1.3.aab` (imzalı, `jarsigner` doğrulandı, ve
 
 ## Doğrulama komutları
 ```bash
-jarsigner -verify cikti/Kitap-Dinle-1.3.aab
-aapt dump badging cikti/Kitap-Dinle-1.3.apk | head -5
+jarsigner -verify cikti/Kitap-Dinle-1.4.aab
+aapt dump badging cikti/Kitap-Dinle-1.4.apk | head -5
 ```
-Beklenen: `package: name='com.umay.listenbook' versionCode='4' versionName='1.3-kitapdinle'`.
+Beklenen: `package: name='com.umay.listenbook' versionCode='4' versionName='1.4-kitapdinle'`.

@@ -29,6 +29,8 @@ import com.umay.pdfreader.ads.BannerAd
 import com.umay.pdfreader.data.Book
 import com.umay.pdfreader.data.LibraryStore
 import com.umay.pdfreader.data.PdfTools
+import com.umay.pdfreader.data.TextImport
+import com.umay.pdfreader.data.TextPages
 import com.umay.pdfreader.databinding.ActivityMainBinding
 import com.umay.pdfreader.tts.ReadState
 import com.umay.pdfreader.ui.BookAdapter
@@ -379,7 +381,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun choosePdf() {
         if (importing) return
-        runCatching { pickPdf.launch(arrayOf("application/pdf")) }
+        runCatching { pickPdf.launch(arrayOf("application/pdf", "text/plain", "application/epub+zip")) }
             .onFailure { Toast.makeText(this, R.string.pdf_pick_error, Toast.LENGTH_LONG).show() }
     }
 
@@ -408,24 +410,58 @@ class MainActivity : AppCompatActivity() {
 
         ioExecutor.execute {
             val destination = File(store.booksDir, "$id.pdf")
+            val pagesFile = File(store.booksDir, "$id.txt")
+            val rawFile = File(store.booksDir, "$id.src")
             try {
                 val originalName = queryDisplayName(uri)
-                val title = displayTitle(originalName ?: "Belgesiz PDF")
-                val input = contentResolver.openInputStream(uri)
-                    ?: throw IllegalStateException("PDF akışı açılamadı")
-                input.use { source ->
-                    destination.outputStream().use { target -> source.copyTo(target) }
+                val lower = (originalName ?: "").lowercase()
+                val mime = runCatching { contentResolver.getType(uri) }.getOrNull()?.lowercase() ?: ""
+                val format = when {
+                    lower.endsWith(".txt") || mime.startsWith("text/plain") -> "txt"
+                    lower.endsWith(".epub") || mime == "application/epub+zip" -> "epub"
+                    else -> "pdf"
                 }
+                val title = displayTitle(originalName ?: "Belgesiz PDF")
 
-                val info = PdfTools.inspect(destination, coverFile)
-                val book = Book(
-                    id = id,
-                    title = title,
-                    fileName = destination.name,
-                    coverName = if (coverFile.exists()) coverFile.name else "",
-                    pageCount = info.pageCount,
-                    addedAt = System.currentTimeMillis()
-                )
+                val book: Book
+                if (format == "pdf") {
+                    val input = contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("PDF akışı açılamadı")
+                    input.use { source ->
+                        destination.outputStream().use { target -> source.copyTo(target) }
+                    }
+                    val info = PdfTools.inspect(destination, coverFile)
+                    book = Book(
+                        id = id,
+                        title = title,
+                        fileName = destination.name,
+                        coverName = if (coverFile.exists()) coverFile.name else "",
+                        pageCount = info.pageCount,
+                        addedAt = System.currentTimeMillis(),
+                        format = "pdf"
+                    )
+                } else {
+                    val input = contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Dosya akışı açılamadı")
+                    input.use { source ->
+                        rawFile.outputStream().use { target -> source.copyTo(target) }
+                    }
+                    val text = if (format == "epub") TextImport.readEpub(rawFile).second
+                    else TextImport.readText(rawFile)
+                    val pages = TextImport.paginate(text)
+                    if (pages.size == 1 && pages[0].isBlank()) throw IllegalStateException("Boş metin")
+                    TextPages.write(pagesFile, pages)
+                    runCatching { rawFile.delete() }
+                    book = Book(
+                        id = id,
+                        title = title,
+                        fileName = pagesFile.name,
+                        coverName = "",
+                        pageCount = pages.size,
+                        addedAt = System.currentTimeMillis(),
+                        format = format
+                    )
+                }
 
                 mainHandler.post {
                     importing = false
@@ -438,6 +474,8 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Throwable) {
                 runCatching { destination.delete() }
                 runCatching { coverFile.delete() }
+                runCatching { pagesFile.delete() }
+                runCatching { rawFile.delete() }
                 mainHandler.post {
                     importing = false
                     setAddEnabled(true)

@@ -1,10 +1,10 @@
-Konu: Kitap Dinle'yi test edebilir misin? (Google Play kapalı test, 14 gün)
+Konu: Listen Book'u test edebilir misin? (Google Play kapalı test, 14 gün)
 
 Merhaba,
 
 Ben Cengiz. Bir program daha yaptım; önceki gibi Google Play'e çıkarmak için test desteğine ihtiyacım var.
 
-Programın adı Kitap Dinle. PDF kitaplarını açıyorsun, istersen sana sesli okuyor. Kitaplığında raf var, kaldığın yerden devam ediyor, ekran kapalıyken bile dinleyebiliyorsun. Sistem farklı; senin telefonunda sorun çıkarmaz.
+Programın adı Listen Book. PDF kitaplarını açıyorsun, istersen sana sesli okuyor. Kitaplığında raf var, kaldığın yerden devam ediyor, ekran kapalıyken bile dinleyebiliyorsun. Sistem farklı; senin telefonunda sorun çıkarmaz.
 
 Link burada:
 https://play.google.com/apps/testing/com.umay.listenbook

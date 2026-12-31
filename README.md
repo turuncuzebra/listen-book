@@ -1,11 +1,12 @@
-# Kitap Dinle — Sesli PDF Okuyucu (Android)
+# Listen Book — Sesli PDF Okuyucu (Android)
 
-Kitap Dinle (eski adı Listen Book), sade bir PDF okuyucudur: kitaplarını rafa koyar,
+Listen Book (eski adı Kitap Dinle), sade bir PDF okuyucudur: kitaplarını rafa koyar,
 sayfaları gezersin ve **sesli okutursun**. Türkçe, çevrimdışı kullanılabilir, reklamlı ücretsiz sürüm.
 
 - Paket adı: `com.umay.listenbook` (Play ve GitHub repo adı değişmedi)
 - Dil: Kotlin (Android, ViewBinding), minSdk 26, targetSdk 36
-- Sürüm: 1.5 (`versionCode 6`)
+- Sürüm: 1.6 (`versionCode 7`) — görünen ad **Listen Book**
+- Logo: turuncu zemin, siyah kulaklık, açık kitap, kırmızı oynat düğmesi (`docs/logo/`)
 - Eski UMAY PDF Okuyucu (`com.umay.pdfreader`) ile aynı anda kurulabilir; ayrı uygulamadır.
 
 ## Özellikler
@@ -73,6 +74,15 @@ sayfaları gezersin ve **sesli okutursun**. Türkçe, çevrimdışı kullanılab
 - Kitaplık, PDF okuma, kayıtlar, yerleşik sesle okuma tamamen çevrimdışı çalışır.
 - İnternet yalnız reklam ve doğal ses için kullanılır.
 
+## 1.6 yenilikleri (31 Aralık 2026)
+
+- **Yeni ad: Listen Book.** Uygulama adı (launcher + başlık) "Listen Book" / "LISTEN BOOK".
+- **Yeni logo.** Adaptive icon, splash, tüm mipmap yoğunlukları ve ana ekran başlığındaki uygulama içi logo.
+- **Hareketli logo.** Başlıktaki logo hafifçe büyüyüp salınır (`logoPulse`), ekran durunca durur.
+- **Play görselleri.** 512 simge, 1024x500 öne çıkan görsel, 5 telefon ekran görüntüsü (`docs/play/`).
+- **Emülatörde A'dan Z'ye test** (telefon takılı değil) ve düzeltmeler; ayrıntı: `docs/SURUM-1.6-DEGISIKLIKLERI.md`.
+- Çıktılar: `cikti/Listen-Book-1.6.apk`, `cikti/Listen-Book-1.6.aab`.
+
 ## 1.5 yenilikleri (30 Aralık 2026)
 
 - **10 dilde okuma**: Ayarlar → Dil / Okuma dili (Otomatik + Türkçe, English, العربية, Русский, 中文, 日本語, Español, Français, Deutsch, Português). Doğal ses o dilin neural sesini, cihaz sesi o dilin Android sesini kullanır. Türkçe metinde ı, ö, ü, ş, ç, ğ doğru okunur (çok dilli ses artık metnin dilini seçer).
@@ -90,10 +100,10 @@ sayfaları gezersin ve **sesli okutursun**. Türkçe, çevrimdışı kullanılab
 - **Otomatik ön hazırlık**: Dosya eklenince ilk sayfa arka planda sese hazırlanır; dinlenen sayfalar önbellekten (`cache/tts`) tekrar kullanılır.
 - **Logo**: 10 konsept arasından öneri **04 BOOKLIGHT** (kitap + ampul, turuncu vurgu); uygulama ikonu henüz değiştirilmedi.
 
-### Henüz yapılmayanlar (1.6 adayları)
+### Henüz yapılmayanlar
 - Arayüz metinlerinin 10 dile çevrilmesi (şimdilik dil seçimi okuma sesini/locale'i belirler; arayüz metinleri Türkçe).
 - Formül/kod/tablo/grafik içeren sayfalar için özel okuma iyileştirmeleri (şimdilik düz metin okunur).
-- Logo ikonlarının uygulanması, gerçek AdMob kimlikleri, Play Console yüklemesi, test maili gönderimi.
+- Gerçek AdMob kimlikleri, Play Console yüklemesi, test maili gönderimi.
 
 ## Ekran görüntüleri
 
@@ -112,8 +122,8 @@ JAVA_HOME=... ./gradlew assembleDebug
 İmza: `app/keystore.properties` ve `app/GUNCELLEME_ANAHTARLARI/umay-release.jks`
 (depoya eklenmez). Gemini API anahtarı da depoya yazılmaz: `local.properties` içine
 `gemini.apiKey=...` (veya `LISTENBOOK_GEMINI_KEY` ortam değişkeni) eklenir; uygulamada
-Ayarlar → Yapay zekâ alanına kullanıcı kendi anahtarını da girebilir. Çıktılar `cikti/` klasöründe: `Kitap-Dinle-1.5.apk`,
-`Kitap-Dinle-1.5.aab`.
+Ayarlar → Yapay zekâ alanına kullanıcı kendi anahtarını da girebilir. Çıktılar `cikti/` klasöründe: `Listen-Book-1.6.apk`,
+`Listen-Book-1.6.aab`.
 
 ## Proje yapısı
 

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Kitap Dinle</string>
+    <string name="app_name">Listen Book</string>
     <string name="brand">KİTAP</string>
-    <string name="brand_full">KİTAP DİNLE</string>
+    <string name="brand_full">LISTEN BOOK</string>
     <string name="brand_sub">DİNLE</string>
     <string name="add_pdf">＋ Dosya ekle</string>
     <string name="resume_label">OKUMAYA DEVAM ET</string>
@@ -102,7 +102,7 @@
     <string name="engine_builtin">Cihaz sesi</string>
     <string name="settings_engine_hint">Otomatik: internet varsa ücretsiz doğal sesi (Edge neural) kullanır, yoksa cihazın ses motoruna geçer. Cihaz sesi tamamen çevrimdışı çalışır.</string>
     <string name="settings_test_voice">▶ Sesi dene</string>
-    <string name="settings_test_phrase">Merhaba, ben Kitap Dinle. Kitaplarını sesli okuyabilirim.</string>
+    <string name="settings_test_phrase">Merhaba, ben Listen Book. Kitaplarını sesli okuyabilirim.</string>
     <string name="settings_test_started">Ses deneniyor…</string>
     <string name="settings_test_failed">Ses motoru başlatılamadı.</string>
     <string name="settings_recordings">KAYITLAR</string>
@@ -110,7 +110,7 @@
     <string name="settings_open_recordings">🎧 Kayıtlarım</string>
     <string name="settings_ads">REKLAM</string>
     <string name="settings_ads_hint">Banner her ekranın altında sabittir. Ödüllü reklam izlersen 30 dakika reklamsız okursun.</string>
-    <string name="settings_about">Kitap Dinle %1$s • Kitapların cihazında kalır. Reklamlar için internet kullanılır.</string>
+    <string name="settings_about">Listen Book %1$s • Kitapların cihazında kalır. Reklamlar için internet kullanılır.</string>
     <string name="search_hint">Kitap veya yazar ara</string>
     <string name="sort_added">Sıra: Eklenme</string>
     <string name="sort_title">Sıra: A→Z</string>

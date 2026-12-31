@@ -1,10 +1,10 @@
-# Kitap Dinle — Play Console'a Yükleme Adımları
+# Listen Book — Play Console'a Yükleme Adımları
 
-Hazır dosya: `cikti/Kitap-Dinle-1.4.aab` (imzalı, `jarsigner` doğrulandı, versionCode 5).
+Hazır dosya: `cikti/Listen-Book-1.6.aab` (imzalı, versionCode 7, uygulama adı **Listen Book**).
 İmza anahtarı: `app/GUNCELLEME_ANAHTARLARI/umay-release.jks` + `app/keystore.properties`
 (depoda yok, kaybetme).
 
-## Durum (29 Aralık 2026)
+## Durum (31 Aralık 2026)
 - Play Developer API erişimi var (`umay-play-verify@...` servis hesabı
   `com.umay.pdfreader` ve `com.cengiz.canlitv` uygulamalarını görebiliyor).
 - `com.umay.listenbook` Play hesabında **henüz yok** (API 404 döndürüyor). Play API ile
@@ -15,8 +15,8 @@ Hazır dosya: `cikti/Kitap-Dinle-1.4.aab` (imzalı, `jarsigner` doğrulandı, ve
 ## 1. Play Console'da uygulamayı oluştur
 1. https://play.google.com/console → **Uygulamalar → Uygulama oluştur**.
 2. Alanlar:
-   - Uygulama adı: `Kitap Dinle: Sesli PDF Oku`
-   - Varsayılan dil: Türkçe
+   - Uygulama adı: `Listen Book: PDF Audio Reader` (veya `Listen Book`)
+   - Varsayılan dil: İngilizce (Türkçe ikinci dil olarak eklenir)
    - Uygulama türü: Uygulama
    - Ücretsiz
 3. Beyanlar:
@@ -26,13 +26,13 @@ Hazır dosya: `cikti/Kitap-Dinle-1.4.aab` (imzalı, `jarsigner` doğrulandı, ve
 
 ## 2. Mağaza kaydı
 - **Ana mağaza girişi → Mağaza ayarları**:
-  - Mağaza metinleri: `docs/PLAY-MAGAZA-METINLERI.md`
-  - Uygulama simgesi 512x512, öne çıkan görsel 1024x500, en az 2 telefon görseli
-    (`docs/ekran-gorselleri/`).
+  - Mağaza metinleri: `docs/PLAY-MAGAZA-METINLERI.md` (İngilizce + Türkçe)
+  - Uygulama simgesi: `docs/play/ikon-512.png`
+  - Öne çıkan görsel: `docs/play/one-cikan-1024x500.png`
+  - Telefon ekran görüntüleri: `docs/play/ekran-gorselleri/lb_*.jpg` (5 adet)
   - Kategori: Kitaplar ve Referans (ya da Eğitim)
   - Gizlilik politikası URL'si: GitHub Pages açıldıktan sonra
-    `https://turuncuzebra.github.io/listen-book/gizlilik.html`
-    (dosya: `docs/gizlilik.html`).
+    `https://turuncuzebra.github.io/listen-book/gizlilik.html` (dosya: `docs/gizlilik.html`).
 
 ## 3. Zorunlu formlar (Uygulama içeriği)
 - **Veri güvenliği:** `docs/PLAY-MAGAZA-METINLERI.md` → 5. bölüm.
@@ -43,13 +43,11 @@ Hazır dosya: `cikti/Kitap-Dinle-1.4.aab` (imzalı, `jarsigner` doğrulandı, ve
 
 ## 4. İlk AAB ve kapalı test
 1. **Test ve yayınlama → Kapalı test → Yeni sürüm**.
-2. `cikti/Kitap-Dinle-1.4.aab` dosyasını yükle. Play App Signing'i kabul et.
+2. `cikti/Listen-Book-1.6.aab` dosyasını yükle. Play App Signing'i kabul et.
 3. Sürüm notları:
    ```
-   Kitap Dinle 1.4: TXT ve EPUB desteği; uyku zamanlayıcısı; kitap bitince sıradaki kitaba
-   otomatik geçiş; metin içi arama ve sonuçtan dinleme; yer imi, not ve sayfa paylaşımı;
-   toplu seslendirme (seçilen sayfalar veya tüm kitap tek WAV); Arapça satırları atlama;
-   telaffuz sözlüğü; okuma istatistikleri.
+   Listen Book 1.6: yeni ad ve yeni logo (hareketli), yeni Play görselleri,
+   emülatörde A'dan Z'ye test ve düzeltmeler.
    ```
 4. Test kullanıcıları: `docs/KAPALI-TEST-KULLANICILARI.md` listesini yapıştır.
 5. İncelemeye gönder → yayına al (kapalı test).
@@ -61,7 +59,7 @@ Hazır dosya: `cikti/Kitap-Dinle-1.4.aab` (imzalı, `jarsigner` doğrulandı, ve
 - 12 test kullanıcısı + 14 gün sonra **Üretim → Üretime geç** başvurusu.
 
 ## 6. Gerçek reklam geliri (sonradan)
-1. https://admob.google.com → Uygulama ekle → Android → Kitap Dinle.
+1. https://admob.google.com → Uygulama ekle → Android → Listen Book.
 2. Uygulama kimliği ve banner / geçiş / ödüllü reklam birimleri oluştur.
 3. `app/local.properties` (veya ortam değişkenleri) içine yaz:
    ```
@@ -78,7 +76,8 @@ Hazır dosya: `cikti/Kitap-Dinle-1.4.aab` (imzalı, `jarsigner` doğrulandı, ve
 
 ## Doğrulama komutları
 ```bash
-jarsigner -verify cikti/Kitap-Dinle-1.4.aab
-aapt dump badging cikti/Kitap-Dinle-1.4.apk | head -5
+jarsigner -verify cikti/Listen-Book-1.6.aab
+aapt dump badging cikti/Listen-Book-1.6.apk | head -5
 ```
-Beklenen: `package: name='com.umay.listenbook' versionCode='4' versionName='1.4-kitapdinle'`.
+Beklenen: `package: name='com.umay.listenbook' versionCode='7' versionName='1.6-listenbook'`,
+`application-label:'Listen Book'`.

@@ -1,6 +1,8 @@
 package com.umay.pdfreader
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -16,6 +18,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -61,6 +64,7 @@ class MainActivity : AppCompatActivity() {
     private var searchQuery = ""
     private var lastThemeSig = ""
     private var lastStateKey = ""
+    private var logoPulse: ObjectAnimator? = null
 
     private val adTicker = object : Runnable {
         override fun run() {
@@ -159,10 +163,28 @@ class MainActivity : AppCompatActivity() {
 
         applyTheme(ThemeManager.theme(this))
         refreshUi()
+        startLogoPulse()
+    }
+
+    private fun startLogoPulse() {
+        logoPulse?.cancel()
+        logoPulse = ObjectAnimator.ofPropertyValuesHolder(
+            binding.brandLogo,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.12f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.12f),
+            PropertyValuesHolder.ofFloat(View.ROTATION, -4f, 4f)
+        ).apply {
+            duration = 1400
+            repeatCount = ObjectAnimator.INFINITE
+            repeatMode = ObjectAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            start()
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        startLogoPulse()
         if (!::store.isInitialized) return
         val theme = ThemeManager.theme(this)
         if (theme.signature != lastThemeSig) {
@@ -179,6 +201,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        logoPulse?.cancel()
         mainHandler.removeCallbacks(adTicker)
         ReadState.removeListener(stateListener)
         super.onPause()
